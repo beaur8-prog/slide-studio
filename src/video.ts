@@ -1,4 +1,13 @@
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+export type DeferredVideo = {
+  poster: string;
+  load: (signal: AbortSignal) => Promise<Blob>;
+  autoPlay: boolean;
+  loop: boolean;
+  muted: boolean;
+};
+export type DeferredVideos = ReadonlyMap<string, DeferredVideo>;
+
 export const VIDEO_ACCEPT = ".mp4,.webm,video/mp4,video/webm";
 export const EMPTY_POSTER =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfTYAAAAASUVORK5CYII=";

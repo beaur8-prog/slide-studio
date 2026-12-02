@@ -17,6 +17,7 @@ import {
   Redo2,
   X,
 } from "lucide-react";
+import type { DeferredVideos } from "./video";
 import { SlideVisual } from "./SlideCanvas";
 import type { Slide } from "./types";
 import { touchesInk, type InkPoint, type InkStroke } from "./presentation-ink";
@@ -70,6 +71,7 @@ const PresentationInk = forwardRef<
   PresentationInkHandle,
   {
     slide: Slide;
+    deferredVideos?: DeferredVideos;
     width: number;
     height: number;
     scale: number;
@@ -81,7 +83,7 @@ const PresentationInk = forwardRef<
     onSlideLink: (id: string) => void;
   }
 >(function PresentationInk(
-  { slide, width, height, scale, ended, blackout, paused = false, viewportTransform, onToolChange, onSlideLink },
+  { slide, deferredVideos, width, height, scale, ended, blackout, paused = false, viewportTransform, onToolChange, onSlideLink },
   ref,
 ) {
   const [tool, setTool] = useState<Tool>("arrow");
@@ -341,6 +343,7 @@ const PresentationInk = forwardRef<
         >
           <SlideVisual
             slide={slide}
+            deferredVideos={deferredVideos}
             interactive={!blackout && !paused && tool === "arrow"}
             playMedia={!blackout && !paused}
             onSlideLink={onSlideLink}

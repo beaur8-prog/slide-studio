@@ -1,6 +1,7 @@
 import { GradientDefs, gradientCss } from "./gradient";
 import { CustomShape } from "./CustomShape";
 import { ShapeImageFill } from "./ShapeImageFill";
+import type { DeferredVideo, DeferredVideos } from "./video";
 import { VideoVisual } from "./VideoVisual";
 import { ImageVisual } from "./ImageVisual";
 import { ChartVisual } from "./ChartVisual";
@@ -139,11 +140,15 @@ export const ElementVisual = memo(function ElementVisual({
   element,
   onTextHeight,
   playMedia = false,
+  deferredVideo,
 }: {
   element: SlideElement;
+  deferredVideo?: DeferredVideo;
   onTextHeight?: (id: string, height: number) => void;
   playMedia?: boolean;
 }) {
+  if (playMedia && element.type === "image" && deferredVideo && element.src === deferredVideo.poster)
+    return <VideoVisual element={element} playing deferredVideo={deferredVideo} />;
   if (element.type === "video")
     return <VideoVisual element={element} playing={playMedia} />;
   if (element.type === "audio")
@@ -297,6 +302,7 @@ export const SlideVisual = memo(function SlideVisual({
   scale = 1,
   interactive = false,
   playMedia = false,
+  deferredVideos,
   onSlideLink,
 }: {
   slide: Slide;
@@ -305,6 +311,7 @@ export const SlideVisual = memo(function SlideVisual({
   scale?: number;
   interactive?: boolean;
   playMedia?: boolean;
+  deferredVideos?: DeferredVideos;
   onSlideLink?: (slideId: string) => void;
 }) {
   const links = useMemo(() => ({interactive,onSlideLink}),[interactive,onSlideLink]);
@@ -327,7 +334,7 @@ export const SlideVisual = memo(function SlideVisual({
             className="slide-element static"
             style={elementStyle(e)}
           >
-            <ElementVisual element={e} playMedia={playMedia} />
+            <ElementVisual element={e} playMedia={playMedia} deferredVideo={deferredVideos?.get(e.id)} />
             {interactive && e.hyperlink?.url && (
               <a
                 className="presentation-link"

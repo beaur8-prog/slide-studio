@@ -7,7 +7,7 @@ import {
 import { version as appVersion } from "../package.json";
 import UpdateDialog from "./UpdateDialog";
 import { useAppUpdates, updateLabels } from "./updates";
-import { isVideoFile, readVideo, VIDEO_ACCEPT } from "./video";
+import { isVideoFile, readVideo, VIDEO_ACCEPT, type DeferredVideos } from "./video";
 import { isAudioFile, readAudio, AUDIO_ACCEPT } from "./audio";
 import { AUDIO_ICON } from "./audio-icon";
 import { PresentationAudio } from "./PresentationAudio";
@@ -756,6 +756,7 @@ export default function App() {
   }, [activeId, deck.id, modal, presenting, sorter]);
   const presentationActive = useRef(false);
   const presentationView = useRef<HTMLDivElement>(null);
+  const [deferredVideos, setDeferredVideos] = useState<DeferredVideos>();
   const presentationInk = useRef<PresentationInkHandle>(null);
   const browserPresentationFullscreen = useRef(false);
   const browserFullscreenExitPending = useRef(false);
@@ -1095,7 +1096,8 @@ export default function App() {
     setEditing(null);
     setMenu(null);
   };
-  const replaceDeck = (next: Deck) => {
+  const replaceDeck = (next: Deck, videos?: DeferredVideos) => {
+    setDeferredVideos(videos);
     // A file dialog/import started in the editor can finish after a show starts.
     // Leave the old deck's presentation before its slide indexes become invalid.
     if (presentationActive.current) stopPresent();
@@ -2243,7 +2245,7 @@ export default function App() {
       if (!androidReadOnly) await saveAutosave(deck);
       if (/\.pptx$/i.test(name)) {
         const result = await importPptx(data);
-        replaceDeck(result.deck);
+        replaceDeck(result.deck, result.deferredVideos);
         setFileContext(context);
         setWarnings(result.warnings);
       } else {
@@ -6540,6 +6542,7 @@ export default function App() {
           )}
           <PresentationAudio slide={deck.slides[presentIndex]} index={presentIndex} paused={blackout||whiteout||androidBackgrounded} ended={presentEnded}>
           <PresentationInk
+            deferredVideos={deferredVideos}
             ref={presentationInk}
             slide={deck.slides[presentIndex]}
             width={deck.width}

@@ -3,7 +3,7 @@ import {
   finalizeSource, preservationRequired, validatePptxRef, validateSlideSource,
   validateSources, writePreservedPptx,
 } from "./pptx-preservation";
-import { openPptxPackage, xmlDocument, resolvePart, checkZip } from "./pptx-package";
+import { openPptxPackage, xmlDocument, resolvePart, checkZip, isInternalVideoRelationship } from "./pptx-package";
 import { readGradient, writeGradient, validateGradient } from "./gradient";
 import { presetGeometry } from "./drawing-presets";
 import {
@@ -12,6 +12,8 @@ import {
   bytesDataUrl,
   MAX_VIDEO_BYTES,
   EMPTY_POSTER,
+  type DeferredVideo,
+  type DeferredVideos,
 } from "./video";
 import { readVideoPlayback, writeVideoPlayback } from "./pptx-video";
 import { readAudioPlayback } from "./pptx-video";
@@ -1531,13 +1533,14 @@ function bodyText(body: Element | undefined): string {
  */
 export async function importPptx(
   data: ArrayBuffer | Uint8Array,
-): Promise<ImportResult> {
+): Promise<ImportResult & { deferredVideos?: DeferredVideos }> {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const sourcePackage = await openPptxPackage(bytes);
   const { zip, partSizes, readBytes, readXml } = sourcePackage;
   const warnings = new Set<string>();
   const warn = (text: string) => warnings.add(text);
   const imageCache = new Map<string, string | undefined>();
+  const deferredVideos = new Map<string, DeferredVideo>();
   const videoCache = new Map<string, string | null>();
   const audioCache = new Map<string, string | null>();
   let embeddedAssetBytes = 0;
@@ -1548,7 +1551,8 @@ export async function importPptx(
       [...bits, "_rels", filename + ".rels"].join("/"),
     );
     return all(rels, "Relationship").map((el) => {
-      const external = el.getAttribute("TargetMode") === "External";
+      const mode = el.getAttribute("TargetMode");
+      const external = mode !== null && mode !== "Internal";
       return {
         id: el.getAttribute("Id") ?? "",
         type: el.getAttribute("Type") ?? "",
@@ -2388,6 +2392,23 @@ export async function importPptx(
       if (!isAudio && (media || legacyVideo)) {
         const id = relId(media, "embed") || relId(legacyVideo, "link");
         const relationship = pictureRelationships.find((r) => r.id === id);
+        const load = relationship?.path && !relationship.external &&
+          isInternalVideoRelationship(relationship.type)
+          ? sourcePackage.deferredVideos.get(relationship.path) : undefined;
+        if (load) {
+          const id = uid();
+          const poster = picture?.src ?? EMPTY_POSTER;
+          addElement({
+            id, type: "image", ...geometry, opacity: 1, src: poster,
+            flipH: ["1", "true"].includes(xfrm?.getAttribute("flipH") ?? ""),
+            flipV: ["1", "true"].includes(xfrm?.getAttribute("flipV") ?? ""),
+            alt: first(node, "cNvPr")?.getAttribute("descr") ||
+              first(node, "cNvPr")?.getAttribute("name") || "동영상",
+          });
+          if (slide.elements.at(-1)?.id === id)
+            deferredVideos.set(id, { load, poster, ...readVideoPlayback(doc, node) });
+          return;
+        }
         const declaredSize = relationship?.path
           ? partSizes.get(relationship.path)
           : undefined;
@@ -3345,7 +3366,17 @@ export async function importPptx(
       );
     }
   }
-  await finalizeSource(deck, bytes, needsSource || warnings.size > 0,
+  let preserveSource = needsSource || warnings.size > 0;
+  let preservationBytes = bytes;
+  if (preserveSource && sourcePackage.deferredVideos.size) {
+    try {
+      preservationBytes = await sourcePackage.sourceWithoutDeferredVideos();
+    } catch {
+      preserveSource = false;
+      warn("대용량 영상을 제외한 원본 보존 데이터를 만들지 못했습니다.");
+    }
+  }
+  await finalizeSource(deck, preservationBytes, preserveSource,
     MAX_EXPANDED - jsonLength(deck, MAX_EXPANDED) -
       deck.slides.reduce((n, s) => n + s.elements.length * 250, 1024));
   for (const loss of deck.pptxLosses ?? []) warn(loss);
@@ -3357,8 +3388,13 @@ export async function importPptx(
     }
     deck.pptxLosses = ["원본 보존 데이터가 200 MiB 문서 제한을 넘어, 편집기가 지원하지 않는 원본 요소를 저장할 수 없습니다."];
     warn(deck.pptxLosses[0]);
-  } else if (deck.pptxSources && needsSource && warnings.size > 0) {
+  } else if (deck.pptxSources && needsSource && warnings.size > 0 && !sourcePackage.deferredVideos.size) {
     warn("편집·발표에서 지원하지 않는 요소도 원본 PPTX 데이터로 보관하며, 저장할 때 유지합니다. 매크로·ActiveX·OLE와 외부 연결에는 제한이 있습니다.");
   }
-  return { deck: validateDeck(deck), warnings: [...warnings] };
+  if (sourcePackage.deferredVideos.size)
+    warn("20 MiB를 넘는 내장 MP4는 발표할 때 원본에서 재생하며, 저장한 문서에는 정지 미리보기만 포함됩니다.");
+  return {
+    deck: validateDeck(deck), warnings: [...warnings],
+    ...(deferredVideos.size ? { deferredVideos } : {}),
+  };
 }

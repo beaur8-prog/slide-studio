@@ -534,6 +534,7 @@ function dropReference(node: Element, attribute: Attr): Element | undefined {
       "hlinkMouseOver",
       "audioFile",
       "videoFile",
+      "media",
       "svgBlip",
       "contentPart",
       "sld",

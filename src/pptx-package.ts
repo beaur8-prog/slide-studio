@@ -1,8 +1,10 @@
 import JSZip from "jszip";
 import { fail } from "./validation";
+import { MAX_VIDEO_BYTES, videoMime } from "./video";
 export const MAX_ARCHIVE = 256 * 1024 * 1024;
 export const MAX_EXPANDED = 200 * 1024 * 1024;
 export const MAX_PART = 24 * 1024 * 1024;
+export const MAX_EMBEDDED_MP4 = 192 * 1024 * 1024;
 export const MAX_XML = 8 * 1024 * 1024;
 const MAX_ZIP_FILES = 5000;
 export const REL_NS =
@@ -30,7 +32,7 @@ export const relsPath = (path: string) => {
   return [...bits, "_rels", name + ".rels"].join("/");
 };
 /** Reject oversized/ambiguous ZIPs before JSZip allocates decompressed data. */
-export function checkZip(bytes: Uint8Array): Map<string, number> {
+function scanZip(bytes: Uint8Array, allowMp4Candidates = false): Map<string, number> {
   if (bytes.length > MAX_ARCHIVE) fail("PPTX 파일은 256 MiB 이하여야 합니다.");
   if (bytes.length < 22) fail("올바른 PPTX ZIP 파일이 아닙니다.");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -99,7 +101,8 @@ export function checkZip(bytes: Uint8Array): Map<string, number> {
     names.add(name);
     sizes.set(name, size);
     expanded += size;
-    if (size > MAX_PART || expanded > MAX_EXPANDED)
+    const limit = allowMp4Candidates && /\.mp4$/i.test(name) ? MAX_EMBEDDED_MP4 : MAX_PART;
+    if (size > limit || expanded > MAX_EXPANDED)
       fail("PPTX 압축 해제 크기가 제한을 초과합니다.");
     if ((name.endsWith(".xml") || name.endsWith(".rels")) && size > MAX_XML)
       fail("PPTX XML 항목이 너무 큽니다.");
@@ -108,6 +111,80 @@ export function checkZip(bytes: Uint8Array): Map<string, number> {
   if (at !== start + centralSize)
     fail("PPTX ZIP 디렉터리 길이가 일치하지 않습니다.");
   return sizes;
+}
+
+export function checkZip(bytes: Uint8Array): Map<string, number> {
+  return scanZip(bytes);
+}
+
+const PACKAGE_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+const VIDEO_REL_TYPES = new Set([
+  REL_NS + "/video",
+  REL_NS + "/media",
+  "http://schemas.microsoft.com/office/2007/relationships/media",
+]);
+
+export function isInternalVideoRelationship(type: string): boolean {
+  return VIDEO_REL_TYPES.has(type);
+}
+
+function relationshipOwner(path: string): string | undefined {
+  const match = /^(?:(.*)\/)?_rels\/([^/]+)\.rels$/.exec(path);
+  if (match) return (match[1] ? match[1] + "/" : "") + match[2];
+}
+
+function readPart<T>(
+  file: JSZip.JSZipObject,
+  size: number,
+  collect: (chunk: Uint8Array) => void,
+  complete: () => T,
+  signal?: AbortSignal,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stream = (file as JSZip.JSZipObject & {
+      internalStream(type: "uint8array"): JSZip.JSZipStreamHelper<Uint8Array>;
+    }).internalStream("uint8array");
+    let total = 0;
+    let done = false;
+    const finish = (error?: unknown) => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener("abort", abort);
+      if (error) {
+        stream.pause();
+        reject(error);
+      } else {
+        try { resolve(complete()); } catch (error) { reject(error); }
+      }
+    };
+    const abort = () => finish(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    if (signal?.aborted) { abort(); return; }
+    signal?.addEventListener("abort", abort, { once: true });
+    stream.on("data", (chunk) => {
+      if (done) return;
+      total += chunk.length;
+      // Every output is bounded by its directory size. The directory sum was
+      // already checked, so visiting the same slide again uses the same budget.
+      if (total > size) finish(Error("PPTX 압축 해제 데이터가 허용 크기를 초과합니다."));
+      else collect(chunk);
+    });
+    stream.on("error", finish);
+    stream.on("end", () => finish(total === size ? undefined : Error("PPTX ZIP 항목 크기가 일치하지 않습니다.")));
+    stream.resume();
+  });
+}
+
+function videoLoader(file: JSZip.JSZipObject, size: number) {
+  return async (signal: AbortSignal): Promise<Blob> => {
+    const chunks: Blob[] = [];
+    const blob = await readPart(file, size, (chunk) => {
+      chunks.push(new Blob([chunk as Uint8Array<ArrayBuffer>]));
+    }, () => new Blob(chunks, { type: "video/mp4" }), signal);
+    const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    if (signal.aborted) throw signal.reason;
+    if (videoMime(header) !== "video/mp4") throw Error("올바른 MP4 영상이 아닙니다.");
+    return blob;
+  };
 }
 
 export function xmlDocument(text: string, path: string): Document {
@@ -175,7 +252,7 @@ export function resolvePart(from: string, target: string): string | undefined {
 }
 
 export async function openPptxPackage(bytes: Uint8Array) {
-  const partSizes = checkZip(bytes);
+  const partSizes = scanZip(bytes, true);
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes, { createFolders: false });
@@ -184,72 +261,28 @@ export async function openPptxPackage(bytes: Uint8Array) {
       "PPTX 압축 파일을 읽을 수 없습니다. 암호화 또는 파일 손상을 확인하세요.",
     );
   }
-  let readTotal = 0;
   const data = new Map<string, Promise<Uint8Array | undefined>>();
   const xml = new Map<string, Promise<Document | undefined>>();
-  const readBytes = async (
-    path: string,
-    limit = MAX_PART,
-  ): Promise<Uint8Array | undefined> => {
-    const declared = partSizes.get(path);
-    if (declared !== undefined && declared > limit)
+  const deferredVideos = new Map<string, ReturnType<typeof videoLoader>>();
+  const readBytes = async (path: string, limit = MAX_PART): Promise<Uint8Array | undefined> => {
+    const size = partSizes.get(path), file = zip.file(path);
+    if (size === undefined || !file) return undefined;
+    if (size > Math.min(limit, MAX_PART) || deferredVideos.has(path))
       throw Error("PPTX 압축 해제 데이터가 허용 크기를 초과합니다.");
-    if (!data.has(path))
-      data.set(
-        path,
-        (async () => {
-          const file = zip.file(path);
-          if (!file) return undefined;
-          return new Promise<Uint8Array>((resolve, reject) => {
-            const pieces: Uint8Array[] = [];
-            let total = 0,
-              settled = false;
-            const stream = (
-              file as JSZip.JSZipObject & {
-                internalStream(
-                  type: "uint8array",
-                ): JSZip.JSZipStreamHelper<Uint8Array>;
-              }
-            ).internalStream("uint8array");
-            stream.on("data", (chunk) => {
-              if (settled) return;
-              total += chunk.length;
-              readTotal += chunk.length;
-              if (total > limit || readTotal > MAX_EXPANDED) {
-                settled = true;
-                stream.pause();
-                reject(
-                  Error("PPTX 압축 해제 데이터가 허용 크기를 초과합니다."),
-                );
-                return;
-              }
-              pieces.push(chunk);
-            });
-            stream.on("error", (error) => {
-              if (!settled) {
-                settled = true;
-                reject(error);
-              }
-            });
-            stream.on("end", () => {
-              if (settled) return;
-              settled = true;
-              const result = new Uint8Array(total);
-              let offset = 0;
-              for (const piece of pieces) {
-                result.set(piece, offset);
-                offset += piece.length;
-              }
-              resolve(result);
-            });
-            stream.resume();
-          });
-        })(),
-      );
-    const result = await data.get(path)!;
-    if (result && result.length > limit)
-      throw Error("PPTX 압축 해제 데이터가 허용 크기를 초과합니다.");
-    return result;
+    if (!data.has(path)) {
+      // Allocate only what was declared, and stop as soon as the stream exceeds it.
+      const pieces: Uint8Array[] = [];
+      data.set(path, readPart(file, size, chunk => pieces.push(chunk), () => {
+        const result = new Uint8Array(size);
+        let offset = 0;
+        for (const piece of pieces) {
+          result.set(piece, offset);
+          offset += piece.length;
+        }
+        return result;
+      }));
+    }
+    return data.get(path)!;
   };
   const readXml = async (
     path: string | undefined,
@@ -264,6 +297,60 @@ export async function openPptxPackage(bytes: Uint8Array) {
       );
     return xml.get(path)!;
   };
-  return { zip, partSizes, readBytes, readXml };
+  const candidates = new Set([...partSizes].filter(([path, size]) =>
+    size > MAX_VIDEO_BYTES && /\.mp4$/i.test(path)).map(([path]) => path));
+  if (candidates.size) {
+    for (const path of partSizes.keys()) {
+      const owner = relationshipOwner(path);
+      if (!owner || !zip.file(owner)) continue;
+      const rels = await readXml(path);
+      if (rels?.documentElement.namespaceURI !== PACKAGE_REL_NS ||
+          rels.documentElement.localName !== "Relationships") continue;
+      for (const rel of Array.from(rels.documentElement.children)) {
+        const mode = rel.getAttribute("TargetMode");
+        if (rel.namespaceURI !== PACKAGE_REL_NS || rel.localName !== "Relationship" ||
+            !rel.getAttribute("Id") || (mode !== null && mode !== "Internal") ||
+            !isInternalVideoRelationship(rel.getAttribute("Type") ?? "")) continue;
+        const target = resolvePart(owner, rel.getAttribute("Target") ?? "");
+        if (!target || !candidates.has(target) || deferredVideos.has(target)) continue;
+        const file = zip.file(target);
+        if (file) deferredVideos.set(target, videoLoader(file, partSizes.get(target)!));
+      }
+    }
+    for (const target of candidates)
+      if (partSizes.get(target)! > MAX_PART && !deferredVideos.has(target))
+        fail("PPTX 압축 해제 크기가 제한을 초과합니다.");
+  }
+
+  // Native preservation normally stores the source package wholesale. Create
+  // a separate copy without deferred MP4 entries or relationships to them.
+  const sourceWithoutDeferredVideos = async () => {
+    if (!deferredVideos.size) return bytes;
+    const source = new JSZip();
+    for (const path of partSizes.keys()) {
+      if (deferredVideos.has(path)) continue;
+      const owner = relationshipOwner(path);
+      if (owner !== undefined) {
+        const rels = await readXml(path);
+        if (rels) {
+          const copy = rels.cloneNode(true) as Document;
+          for (const rel of Array.from(copy.documentElement.children)) {
+            const target = resolvePart(owner, rel.getAttribute("Target") ?? "");
+            if (rel.getAttribute("TargetMode") !== "External" &&
+                target && deferredVideos.has(target)) rel.remove();
+          }
+          source.file(path, new XMLSerializer().serializeToString(copy));
+          continue;
+        }
+      }
+      const raw = await readBytes(path);
+      if (raw) source.file(path, raw);
+    }
+    const archive = await source.generateAsync({ type: "uint8array", compression: "DEFLATE", streamFiles: true });
+    checkZip(archive);
+    return archive;
+  };
+
+  return { zip, partSizes, readBytes, readXml, deferredVideos, sourceWithoutDeferredVideos };
 }
 export type PptxPackage = Awaited<ReturnType<typeof openPptxPackage>>;

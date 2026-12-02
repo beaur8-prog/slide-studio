@@ -342,7 +342,7 @@ for (const ext of ["mp4", "webm"])
     );
   });
 
-test("oversize embedded video falls back to its poster without rejecting the presentation", async ({
+test("an embedded MP4 just over 20 MiB displays its poster and registers deferred playback", async ({
   page,
 }) => {
   await page.goto("http://127.0.0.1:5190");
@@ -373,6 +373,7 @@ test("oversize embedded video falls back to its poster without rejecting the pre
         type: r.deck.slides[0].elements[0].type,
         src: r.deck.slides[0].elements[0].src,
         poster: media.poster,
+        deferred: r.deferredVideos?.size,
         warnings: r.warnings,
       };
     },
@@ -380,7 +381,8 @@ test("oversize embedded video falls back to its poster without rejecting the pre
   );
   expect(result.type).toBe("image");
   expect(result.src).toBe(result.poster);
-  expect(result.warnings.join(" ")).toContain("크기 제한");
+  expect(result.deferred).toBe(1);
+  expect(result.warnings.join(" ")).toContain("정지 미리보기만");
 });
 
 test("PowerPoint immediate mediacall starts automatically, while click and delayed commands remain manual", async ({

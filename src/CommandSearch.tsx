@@ -30,7 +30,7 @@ export default function CommandSearch({ commands, enabled = true }: { commands: 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!enabled) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen((value) => !value);
         setQuery("");
@@ -56,8 +56,8 @@ export default function CommandSearch({ commands, enabled = true }: { commands: 
     <div className="command-search" ref={container}>
       <button ref={trigger} className="command-trigger" aria-label="명령 및 슬라이드 검색" aria-expanded={open}
         disabled={!enabled}
-        title="명령 및 슬라이드 검색 (Ctrl+K)" onClick={() => { setOpen(!open); setQuery(""); setIndex(0); }}>
-        <Search size={15} /><span>어떤 작업을 원하시나요?</span><kbd>Ctrl K</kbd>
+        title="명령 및 슬라이드 검색 (Ctrl+Shift+K)" onClick={() => { setOpen(!open); setQuery(""); setIndex(0); }}>
+        <Search size={15} /><span>어떤 작업을 원하시나요?</span><kbd>Ctrl ⇧ K</kbd>
       </button>
       {open && enabled && <div className="command-popover" role="dialog" aria-label="명령 검색"
         onKeyDown={(event) => {

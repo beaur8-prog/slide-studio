@@ -243,8 +243,14 @@ export function validateDeck(input: unknown): Deck {
   let elementCount = 0;
   let imageBytes = 0;
   const slideIds = new Set<string>();
+  const properties = root.properties === undefined ? undefined : record(root.properties, "문서 속성");
   const deck: Deck = {
     version: 1,
+    ...(properties ? { properties: {
+      author: stringValue(properties.author, "작성자", 32767),
+      subject: stringValue(properties.subject, "주제", 32767),
+      company: stringValue(properties.company, "회사", 32767),
+    } } : {}),
     ...(root.pptxSources !== undefined
       ? {pptxSources: validateSources(root.pptxSources)} : {}),
     ...(root.pptxLosses !== undefined ? {pptxLosses: (() => {
@@ -934,10 +940,12 @@ export async function exportPptx(input: Deck, options: {onWarning?: (message:str
     height: deck.height / PX_PER_INCH,
   });
   pptx.layout = "SLIDE_STUDIO";
-  pptx.author = "Slide Studio";
-  pptx.subject = "Editable presentation";
+  pptx.author = deck.properties?.author ?? "Slide Studio";
+  pptx.subject = deck.properties?.subject ?? "Editable presentation";
   pptx.title = deck.name;
-  pptx.company = "Slide Studio";
+  // PptxGenJS interpolates Company directly, unlike creator and subject.
+  pptx.company = (deck.properties?.company ?? "Slide Studio")
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   pptx.theme = { headFontFace: "Arial", bodyFontFace: "Arial" };
   const backgroundNames = deck.slides.map(() => uid());
   for (const [slideIndex, source] of deck.slides.entries()) {
@@ -1596,10 +1604,16 @@ export async function importPptx(
       importedSlideIds[index],
     ]),
   );
-  const core = await readXml("docProps/core.xml");
+  const core = await readXml(rootRels.find(r => r.type.endsWith("/core-properties"))?.path ?? "docProps/core.xml");
+  const appProps = await readXml(rootRels.find(r => r.type.endsWith("/extended-properties"))?.path ?? "docProps/app.xml");
   const deck: Deck = {
     version: 1,
     id: uid(),
+    properties: {
+      author: first(core, "creator")?.textContent ?? "",
+      subject: first(core, "subject")?.textContent ?? "",
+      company: first(appProps, "Company")?.textContent ?? "",
+    },
     name:
       first(core, "title")?.textContent?.trim().slice(0, 500) ||
       "가져온 프레젠테이션",

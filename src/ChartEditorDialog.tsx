@@ -1,3 +1,4 @@
+import { useDraftGuard } from "./draft-guard";
 import {
   useEffect,
   useId,
@@ -10,10 +11,10 @@ import { X } from "lucide-react";
 import { THEMES } from "./model";
 import { SlideVisual } from "./SlideCanvas";
 import type { Deck, SlideElement } from "./types";
-import { parseChartData, type ChartKind } from "./insert-content";
+import { type ChartKind } from "./insert-content";
 import { chartBytes } from "./chart";
 import {
-  chartDataText,
+  chartDataText, parseChartGrid,
   createEditableChart,
   readEditableChart,
   sameChartDraft,
@@ -50,8 +51,17 @@ export default function ChartEditorDialog({
   const [title, setTitle] = useState(original?.title ?? "분기별 실적");
   const [color, setColor] = useState(original?.color ?? theme.accent);
   const [text, setText] = useState(
-    original ? chartDataText(original.data) : EXAMPLE,
+    original ? chartDataText(original.data, original) : EXAMPLE,
   );
+  const [notice, setNotice] = useState("");
+  const dirty = text !== (original ? chartDataText(original.data, original) : EXAMPLE) ||
+    title !== (original?.title ?? "분기별 실적") || kind !== (original?.kind ?? "column") ||
+    color !== (original?.color ?? theme.accent);
+  const requestClose = () => {
+    if (dirty) setNotice("차트에 적용하지 않은 변경이 있습니다. 삽입 또는 적용을 누르거나 취소로 변경을 버리세요.");
+    else onCancel();
+  };
+  useDraftGuard(dirty, requestClose, () => setNotice("차트를 삽입하거나 적용한 뒤 PPTX로 저장하세요."));
   const heading = useId(),
     hint = useId(),
     errorId = useId();
@@ -68,7 +78,7 @@ export default function ChartEditorDialog({
         color,
         textColor: original?.textColor ?? theme.text,
         fontFamily: original?.fontFamily ?? "Arial",
-        data: parseChartData(text),
+        ...parseChartGrid(text),
       };
       validateEditableChart(value);
       return { value, error: "" };
@@ -144,14 +154,14 @@ export default function ChartEditorDialog({
       aria-describedby={hint}
       onCancel={(e) => {
         e.preventDefault();
-        onCancel();
+        requestClose();
       }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.stopPropagation();
         if (e.key === "Escape") {
           e.preventDefault();
-          onCancel();
+          requestClose();
         }
         if (e.key === "Tab") {
           const controls = Array.from(
@@ -183,7 +193,7 @@ export default function ChartEditorDialog({
         <button
           className="icon-button"
           aria-label="대화상자 닫기"
-          onClick={onCancel}
+          onClick={requestClose}
         >
           <X size={20} />
         </button>
@@ -218,7 +228,7 @@ export default function ChartEditorDialog({
             <textarea
               aria-label="차트 데이터"
               rows={8}
-              maxLength={10000}
+              maxLength={300000}
               spellCheck={false}
               value={text}
               aria-invalid={!!error}
@@ -227,8 +237,7 @@ export default function ChartEditorDialog({
             />
           </label>
           <p className="insert-content-help">
-            항목과 값을 쉼표 또는 탭으로 구분하세요. 최대 12개 항목, 값 열 1개를
-            지원합니다.
+            첫 행은 항목,매출,비용처럼 입력하세요. 쉼표나 탭으로 구분하며 최대 500행·16개 값 열을 지원합니다. 원형은 값 열 1개입니다.
           </p>
           <button className="text-button" onClick={() => setText(EXAMPLE)}>
             예제 데이터 사용
@@ -274,6 +283,8 @@ export default function ChartEditorDialog({
               scale={previewWidth / deck.width}
             />
           </div>
+          {original?.imported && <p className="insert-content-help">데이터를 변경하면 차트와 내장 통합 문서를 새로 만듭니다. 기존 서식·수식과 추가 시트는 유지되지 않을 수 있습니다.</p>}
+          {notice && <p role="alert" className="insert-content-error">{notice}</p>}
           {error ? (
             <p className="insert-content-error" role="alert" id={errorId}>
               {error}
@@ -295,7 +306,12 @@ export default function ChartEditorDialog({
         <button
           className="button primary"
           disabled={!!error || !ready?.element}
-          onClick={() => ready?.element && onApply(ready.element)}
+          onClick={() => {
+            if (!ready?.element) return;
+            if (original?.imported && ready.element !== initial &&
+                !window.confirm("차트와 내장 통합 문서를 입력한 값으로 다시 만듭니다. 원래 서식이나 수식, 다른 시트가 사라질 수 있습니다. 적용할까요?")) return;
+            onApply(ready.element);
+          }}
         >
           {initial ? "적용" : "삽입"}
         </button>

@@ -303,6 +303,7 @@ export interface Slide {
   transition: "none" | "fade";
 }
 export interface Deck {
+  properties?: { author: string; subject: string; company: string };
   version: 1;
   pptxSources?: PptxSourcePackage[];
   pptxLosses?: string[];

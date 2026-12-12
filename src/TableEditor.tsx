@@ -1,3 +1,4 @@
+import { useDraftGuard } from "./draft-guard";
 import { alphaColor } from "./colors";
 import { pixelsToPoints, pointsToPixels } from "./font-units";
 import { useEffect, useRef, useState } from "react";
@@ -312,6 +313,8 @@ export default function TableEditor({
   const dragCleanup = useRef<(() => void) | null>(null);
   const preserveFocusSelection = useRef(false);
   const [error, setError] = useState("");
+  useDraftGuard(JSON.stringify(draft) !== originalDraft.current, requestClose,
+    () => setError("표 삽입 또는 표 적용을 누른 뒤 PPTX로 저장하세요."));
   const [autoSizing, setAutoSizing] = useState(!initial);
   const dialogRef = useRef<HTMLDivElement>(null);
   const composing = useRef(false);

@@ -207,7 +207,7 @@ function categoryColor(color: string, index: number) {
 }
 
 // CSV quoting is handled explicitly so a category such as "서울, 경기" stays intact.
-function cells(line: string, separator: string): string[] {
+export function cells(line: string, separator: string): string[] {
   const result: string[] = [];
   let value = "",
     quoted = false;

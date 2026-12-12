@@ -249,3 +249,10 @@
   line-height: 1.4;
 }
 .office-shell .slideshow-tools .tool > span { flex-shrink: 0; }
+
+.file-popover .hidden-output { display:flex; align-items:center; gap:6px; padding:8px 12px; font-size:12px; cursor:pointer; }
+.office-shell .save-indicator.saved.file-dirty { color:var(--chrome-text); font-weight:600; }
+.office-shell .save-indicator.file-dirty.saved > span { display:none; }
+.office-shell .file-save-state { white-space:nowrap; font-size:11px; color:var(--chrome-text); }
+.office-shell .save-indicator.file-dirty svg { color:#df7d34; }
+.office-shell .file-popover:has(.hidden-output) { width:286px; }

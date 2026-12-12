@@ -720,8 +720,8 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
       const response = dialog.showMessageBoxSync(mainWindow, {
         type: 'warning',
         title: 'Slide Studio 닫기',
-        message: 'PPTX 파일에 저장하지 않은 변경 사항이 있습니다.',
-        detail: '계속 편집한 뒤 PPTX로 저장해 주세요. 저장하지 않고 닫으면 다음 실행에서 이 내용이 열리지 않습니다.',
+        message: '저장하지 않았거나 아직 적용하지 않은 변경 사항이 있습니다.',
+        detail: '표·차트 입력과 발표 판서를 먼저 적용한 뒤 PPTX로 저장하세요. 저장하지 않고 닫으면 변경 사항이 사라집니다.',
         buttons: ['계속 편집', '저장하지 않고 닫기'],
         defaultId: 0,
         cancelId: 0,

@@ -4,7 +4,7 @@ test("command search executes commands and finds slides; clipboard and presentat
   await page.goto("http://127.0.0.1:5190");
   await expect(page.locator(".save-indicator")).toHaveText("저장됨");
   const initial = await page.locator(".thumbnail-button").count();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+Shift+k");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "검색 닫기", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -15,7 +15,7 @@ test("command search executes commands and finds slides; clipboard and presentat
   await page.keyboard.press("Enter");
   await expect(page.locator(".thumbnail-button")).toHaveCount(initial + 1);
   await expect(page.getByRole("dialog", { name: "명령 검색" })).toBeHidden();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+Shift+k");
   await page.getByRole("combobox", { name: "명령 검색어" }).fill("텍스트 상자");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
@@ -30,13 +30,13 @@ test("command search executes commands and finds slides; clipboard and presentat
   await page.getByRole("button", { name: "슬라이드 쇼", exact: true }).click();
   await page.getByRole("button", { name: "현재 슬라이드부터", exact: true }).click();
   await expect(page.getByTestId("presentation-view")).toBeVisible();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+Shift+k");
   await expect(page.getByRole("dialog", { name: "명령 검색" })).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("presentation-view")).toBeHidden();
   await page.getByRole("button", { name: "파일", exact: true }).click();
   await page.getByRole("button", { name: "새 프레젠테이션", exact: true }).click();
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+Shift+k");
   await expect(page.getByRole("dialog", { name: "명령 검색" })).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(page.locator(".modal-backdrop")).toBeHidden();

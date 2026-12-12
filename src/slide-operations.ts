@@ -1,17 +1,41 @@
-import type { Slide } from "./types";
+import { scaleElement } from "./text-layout";
+import type { Slide, SlideElement, ElementLink } from "./types";
 import { duplicateSlide } from "./model";
+export function visitSlideLinks(elements: SlideElement[], visit: (link: ElementLink, owner: { hyperlink?: ElementLink }, element: SlideElement) => void) {
+  for (const e of elements) {
+    if (e.hyperlink?.slideId) visit(e.hyperlink, e, e);
+    const paragraphs = [e.paragraphs, ...(e.table?.cellStyles?.flat().map(c => c?.paragraphs) ?? [])];
+    for (const group of paragraphs)
+      for (const p of group ?? [])
+        for (const r of p.runs)
+          if (r.hyperlink?.slideId) visit(r.hyperlink, r, e);
+  }
+}
+
+export function dropMissingLinks(elements: SlideElement[], missing: Set<string>) {
+  if (!missing.size) return;
+  visitSlideLinks(elements, (link, owner) => {
+    if (missing.has(link.slideId!)) delete owner.hyperlink;
+  });
+}
+
+export function fitPastedElements(elements: SlideElement[], from: {width:number; height:number}, to: {width:number; height:number}) {
+  if (from.width === to.width && from.height === to.height) return elements;
+  const factor = Math.min(to.width / from.width, to.height / from.height);
+  const dx = (to.width - from.width * factor) / 2, dy = (to.height - from.height * factor) / 2;
+  return elements.map(e => {
+    const copy = scaleElement(e, factor, factor);
+    return { ...copy, x: copy.x + dx, y: copy.y + dy };
+  });
+}
+
 export function duplicateSlides(slides: Slide[]): Slide[] {
   const copies = slides.map(duplicateSlide),
     ids = new Map(slides.map((s, i) => [s.id, copies[i].id]));
-  for (const s of copies)
-    for (const e of s.elements) {
-      if (e.hyperlink?.slideId && ids.has(e.hyperlink.slideId))
-        e.hyperlink = { slideId: ids.get(e.hyperlink.slideId)! };
-      for (const p of e.paragraphs ?? [])
-        for (const r of p.runs)
-          if (r.hyperlink?.slideId && ids.has(r.hyperlink.slideId))
-            r.hyperlink = { slideId: ids.get(r.hyperlink.slideId)! };
-    }
+  for (const s of copies) visitSlideLinks(s.elements, link => {
+    const target = ids.get(link.slideId!);
+    if (target) link.slideId = target;
+  });
   return copies;
 }
 /** Insert the selected block before the drop marker, preserving source order. */

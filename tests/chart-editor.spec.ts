@@ -250,7 +250,7 @@ test("insert, edit, cancel, unchanged apply, undo and redo work on the selected 
   await edit(page).getByRole("button", { name: "취소", exact: true }).click();
 });
 
-test("PowerPoint cache edits override old values and unsupported added series retain read-only preservation", async ({
+test("PowerPoint cache edits override old values and series with duplicate IDs remain read-only", async ({
   page,
 }) => {
   await page.goto("http://127.0.0.1:5190");
@@ -325,13 +325,15 @@ test("invalid input, Escape and focus trapping never apply a stale chart preview
   ).toBeFocused();
   await dialog.getByLabel("차트 데이터", { exact: true }).fill("A,10");
   await page.keyboard.press("Escape");
+  await expect(dialog.getByLabel("차트 데이터", {exact:true})).toHaveValue("A,10");
+  await dialog.getByRole("button",{name:"취소", exact:true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(chart(page)).toHaveCount(0);
   await page.waitForTimeout(250);
   await expect(chart(page)).toHaveCount(0);
 });
 
-test("ordinary imported PowerPoint charts keep original data and cannot enter the rebuilding editor", async ({
+test("ordinary imported PowerPoint charts open in the data editor and preserve the original on cancel", async ({
   page,
 }) => {
   const deck = new PptxGenJS();
@@ -357,11 +359,10 @@ test("ordinary imported PowerPoint charts keep original data and cannot enter th
   await expect(chart(page)).toHaveCount(1);
   await expect(page.locator(".busy-backdrop")).toHaveCount(0);
   await chart(page).dblclick();
-  await expect(edit(page)).toHaveCount(0);
+  await expect(edit(page).getByLabel("차트 데이터", {exact:true})).toHaveValue(/"A",3/);
+  await edit(page).getByRole("button", {name:"취소", exact:true}).click();
   await chart(page).click({ button: "right" });
-  await expect(
-    page.getByRole("menuitem", { name: "차트 데이터 편집" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "차트 데이터 편집" })).toBeVisible();
 });
 
 test("a chart exceeding the remaining embedded-media budget is refused before insertion", async ({

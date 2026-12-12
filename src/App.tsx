@@ -13,7 +13,7 @@ import { AUDIO_ICON } from "./audio-icon";
 import { PresentationAudio } from "./PresentationAudio";
 import { AudioPreview } from "./AudioPreview";
 import { usePresenterView } from "./PresenterView";
-import { duplicateSlides, moveSlides, stepSlides } from "./slide-operations";
+import { duplicateSlides, moveSlides, stepSlides, visitSlideLinks, dropMissingLinks, fitPastedElements } from "./slide-operations";
 import { rotateElements } from "./canvas-resize";
 import { documentCapacityError, type DocumentAddition } from "./document-limits";
 import type { InkStroke } from "./presentation-ink";
@@ -459,6 +459,7 @@ export default function App() {
   const [androidHasOriginal, setAndroidHasOriginal] = useState(false);
   const updates = useAppUpdates();
   const printRendering = usePrintRendering();
+  const [includeHidden, setIncludeHidden] = useState(false);
   const [history, setHistory] = useState<History>(() => ({
     past: [],
     present: (() => {
@@ -474,6 +475,8 @@ export default function App() {
     () => resolveDeckFields(history.present),
     [history.present],
   );
+  const visibleCount = deck.slides.reduce((n, slide) => n + Number(!slide.hidden), 0);
+  const outputCount = includeHidden ? deck.slides.length : visibleCount;
   const deckRef = useRef(deck);
   deckRef.current = deck;
   // Generated date/slide-number fields belong to the view. Transactions must
@@ -776,6 +779,7 @@ export default function App() {
   const presentationOrigin = useRef(activeId);
   const presentationNumber = useRef("");
   const presentationWheel = useRef({
+    previousMagnitude: 0,
     delta: 0,
     lastEvent: -Infinity,
     navigated: false,
@@ -826,6 +830,7 @@ export default function App() {
     slide?: Slide;
     slides?: Slide[];
     cutDeckId?: string;
+    origin?: { id:string; width:number; height:number; order:string[] };
     cells?: string[][];
     cellStyles?: TableCellFormat[][];
   }>({});
@@ -851,8 +856,8 @@ export default function App() {
   }, [chromeTheme]);
   useEffect(() => {
     const filename = fileContext?.path.split(/[\\/]/).pop();
-    document.title = (filename || deck.name) + " — Slide Studio";
-  }, [deck.name, fileContext]);
+    document.title = (hasFileChanges || pendingInk ? "* " : "") + (filename || deck.name) + " — Slide Studio";
+  }, [deck.name, fileContext, hasFileChanges, pendingInk]);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -1108,6 +1113,7 @@ export default function App() {
     setMenu(null);
   };
   const replaceDeck = (next: Deck, videos?: DeferredVideos) => {
+    setIncludeHidden(false);
     setDeferredVideos(videos);
     // A file dialog/import started in the editor can finish after a show starts.
     // Leave the old deck's presentation before its slide indexes become invalid.
@@ -1182,6 +1188,13 @@ export default function App() {
       }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const value = event.key.toLowerCase();
+      if (value === "k" && !event.shiftKey && !androidReadOnly) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (selectedElement?.locked) { notify("잠긴 개체에는 링크를 추가할 수 없습니다."); return; }
+        finish(); setEditing(null); setModal("link");
+        return;
+      }
       if (value !== "f" && !(value === "h" && (!isMac || event.shiftKey))) return;
       event.preventDefault(); event.stopPropagation();
       openFind(value === "h");
@@ -1391,14 +1404,14 @@ export default function App() {
       // Recovery writes also run after view-only font/layout measurements.
       // Only authored changes need file-save protection; every real edit stays
       // dirty even if its recovery write is pending or fails.
-      if (hasFileChanges) {
+      if (hasFileChanges || pendingInk) {
         e.preventDefault();
         e.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [hasFileChanges]);
+  }, [hasFileChanges, pendingInk]);
   useEffect(() => {
     if (slideInsertBefore !== undefined && slideInsertBefore !== null &&
         !deck.slides.some((s) => s.id === slideInsertBefore))
@@ -1641,7 +1654,11 @@ export default function App() {
   const openChart = (id: string | null = null) => {
     if (id) {
       const target = slide.elements.find(e => e.id === id);
-      if (!target || target.locked || !readEditableChart(target.chart)) return;
+      if (!target || target.locked) return;
+      if (!readEditableChart(target.chart)) {
+        notify("원본 데이터를 보존하기 위해 이 차트는 읽기 전용입니다. 연결된 데이터, 복합 차트 또는 지원 범위를 벗어난 값은 PowerPoint에서 편집하세요.");
+        return;
+      }
     }
     finish();
     setEditing(null);
@@ -1824,6 +1841,7 @@ export default function App() {
           ),
         };
     clipboard.current.pptxSources = deck.pptxSources;
+    clipboard.current.origin = { id: deck.id, width: deck.width, height: deck.height, order: deck.slides.map(s => s.id) };
     const elements =
       clipboard.current.elements ??
       clipboard.current.slides?.flatMap((s) => s.elements) ??
@@ -1861,6 +1879,26 @@ export default function App() {
     }
   };
   const pasteSelection = () => {
+    const { origin, slides, elements } = clipboard.current;
+    const across = origin && origin.id !== deck.id;
+    const resize = origin && (origin.width !== deck.width || origin.height !== deck.height);
+    const missingTargets = new Set<string>();
+    if (across) {
+      const missing = new Set<string>();
+      const check = (items: SlideElement[], label: string) => visitSlideLinks(items, (link, _owner, item) => {
+        const id = link.slideId!;
+        if (slides?.some(s => s.id === id) || deck.slides.some(s => s.id === id)) return;
+        const n = origin.order.indexOf(id);
+        missingTargets.add(id);
+        const text = item.text?.trim().replace(/\s+/g, " ").slice(0, 32);
+        const object = text ? " ‘" + text + "’" : " (개체 " + (items.indexOf(item) + 1) + ")";
+        missing.add(label + object + " → " + (n < 0 ? "없는 슬라이드" : (n+1) + "번 슬라이드"));
+      });
+      if (elements) check(elements, "선택 개체");
+      for (const s of slides ?? []) check(s.elements, (origin.order.indexOf(s.id)+1) + "번 슬라이드");
+      if (missing.size && !window.confirm("다음 링크의 대상이 복사되지 않았습니다.\n" +
+          [...missing].slice(0,8).join("\n") + "\n링크를 유지하려면 취소하고 대상 슬라이드도 함께 복사하세요. 링크 없이 계속할까요?")) return;
+    }
     if (clipboard.current.cells) {
       if (
         !activeTableSelection ||
@@ -1940,9 +1978,12 @@ export default function App() {
       }
     } else if (clipboard.current.elements) {
       if (!canAddElements(clipboard.current.elements)) return;
-      const copies = copyElements(clipboard.current.elements, 24, 24).map(
+      const offset = across || resize ? 0 : 24;
+      const copies = copyElements(resize ? fitPastedElements(clipboard.current.elements, origin, deck) :
+        clipboard.current.elements, offset, offset).map(
         (e) => ({ ...e, locked: false }),
       );
+      dropMissingLinks(copies, missingTargets);
       try {
         const next = validateDeck(mergePptxSources({
           ...deck,
@@ -1961,6 +2002,8 @@ export default function App() {
       const moving = clipboard.current.cutDeckId === deck.id &&
         source.every((slide) => !deck.slides.some((current) => current.id === slide.id));
       const copies = moving ? clone(source) : duplicateSlides(source);
+      for (const copy of copies) dropMissingLinks(copy.elements, missingTargets);
+      if (resize) for (const copy of copies) copy.elements = fitPastedElements(copy.elements, origin, deck);
       const next = copies[0];
       try {
         const checked = validateDeck(mergePptxSources({
@@ -1975,6 +2018,7 @@ export default function App() {
       }
       selectSlide(next.id);
       setSlideSelection(copies.map((s) => s.id));
+      if (resize) notify("대상 슬라이드에 맞춰 비율을 유지하고 가운데에 배치했습니다.");
     }
   };
   const layerSelected = (where: "front" | "back" | "up" | "down") => {
@@ -2182,7 +2226,16 @@ export default function App() {
       setBusy("");
     }
   };
+  useEffect(() => {
+    if (menu !== "file" && !printing.current) setIncludeHidden(false);
+  }, [menu]);
+  const allowOutput = () => {
+    if (outputCount) return true;
+    notify("모든 슬라이드가 숨겨져 있습니다. 파일 메뉴에서 숨긴 슬라이드 포함을 선택하세요.");
+    return false;
+  };
   const exportPdf = async () => {
+    if (!allowOutput()) return;
     // Browser PDF output uses its print dialog. Let printDeck own that
     // operation's guard so it does not reject the request as already printing.
     if (!window.desktop) {
@@ -2203,10 +2256,12 @@ export default function App() {
       );
     } finally {
       printing.current = false;
+      setIncludeHidden(false);
       setBusy("");
     }
   };
   const printDeck = async () => {
+    if (!allowOutput()) return;
     if (openingFile.current || printing.current || savingPptx.current || busy || modal) return;
     printing.current = true;
     commitPendingInputs();
@@ -2246,6 +2301,7 @@ export default function App() {
       );
     } finally {
       printing.current = false;
+      setIncludeHidden(false);
       window.dispatchEvent(new Event("afterprint"));
       setBusy("");
     }
@@ -2402,12 +2458,13 @@ export default function App() {
     presentationNumber.current = "";
   };
   const startPresent = (fromBeginning = false) => {
-    if (!ready || presentationActive.current || modal || busy || openingFile.current || printing.current || savingPptx.current) return;
+    if (!ready || presentationActive.current || modal || pendingInk || busy || openingFile.current || printing.current || savingPptx.current) return;
     commitPendingInputs();
     const current = deckRef.current;
     if (androidRuntime) { setAndroidPresentationZoom(ANDROID_FIT_VIEW); setAndroidPresentationTool("arrow"); }
     setEditing(null);
     presentationWheel.current = {
+      previousMagnitude: 0,
       delta: 0,
       lastEvent: -Infinity,
       navigated: false,
@@ -2543,12 +2600,16 @@ export default function App() {
       const now = performance.now(),
         direction = Math.sign(dy),
         gesture = presentationWheel.current;
-      // Match editor navigation: small notches respond immediately, while a
-      // continuous momentum tail cannot skip slides, blackout or the end screen.
-      if (now - gesture.lastEvent > 80 || direction !== gesture.direction) {
+      // A delayed momentum tail (or coalesced high-delta burst) must not
+      // count as a fresh notch. Equal small mouse notches remain responsive.
+      const gap = now - gesture.lastEvent, magnitude = Math.abs(dy);
+      const tail = gesture.navigated && gap < 320 &&
+        (magnitude < gesture.previousMagnitude || magnitude < 12 || magnitude >= 100);
+      if (direction !== gesture.direction || (gap > 80 && !tail)) {
         gesture.delta = 0;
         gesture.navigated = false;
       }
+      gesture.previousMagnitude = magnitude;
       gesture.lastEvent = now;
       gesture.direction = direction;
       if (gesture.navigated) return;
@@ -2746,6 +2807,12 @@ export default function App() {
         }
         return;
       }
+      if (pendingInk || (modal && (e.key !== "Escape" || modal === "chart" || modal === "table"))) return;
+      if (e.key === "F12" && !cmd && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        void savePptx(true);
+        return;
+      }
       if (cmd && e.key === "F1") {
         e.preventDefault();
         setRibbonCollapsed((value) => !value);
@@ -2785,6 +2852,18 @@ export default function App() {
         return;
       }
       if (editingTarget(e.target) || modal) return;
+      if (!cmd && !e.altKey && !e.shiftKey &&
+          (["PageUp","PageDown"].includes(e.key) ||
+           (["Home","End"].includes(e.key) && e.target instanceof Element && e.target.closest(".thumbnail-list,.slide-sorter")))) {
+        e.preventDefault();
+        const index = e.key === "Home" ? 0 : e.key === "End" ? deck.slides.length - 1 :
+          Math.min(deck.slides.length - 1, Math.max(0, activeIndex + (e.key === "PageUp" ? -1 : 1)));
+        const target = deck.slides[index].id;
+        selectSlide(target);
+        if (e.target instanceof Element && e.target.closest(".thumbnail-list"))
+          requestAnimationFrame(() => thumbnailList.current?.querySelectorAll<HTMLButtonElement>(".thumbnail-button")[index]?.focus());
+        return;
+      }
       if (cmd && !e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key) &&
           e.target instanceof Element && e.target.closest(".thumbnail-list,.slide-sorter")) {
         e.preventDefault();
@@ -2931,7 +3010,7 @@ export default function App() {
       }
       if (
         e.key === "Enter" &&
-        selectedElement?.type === "chart" && selected.length === 1 && selectedEditableChart &&
+        selectedElement?.type === "chart" && selected.length === 1 &&
         !selectedElement.locked
       ) {
         e.preventDefault();
@@ -3265,7 +3344,11 @@ export default function App() {
           presentationInk.current?.command(action.slice(13));
         return;
       }
-      if (openingFile.current) return;
+      if ((modal === "table" || modal === "chart") && (action === "save" || action === "save-as")) {
+        window.dispatchEvent(new Event("studio-draft-save"));
+        return;
+      }
+      if (openingFile.current || modal || pendingInk) return;
       if (action === "undo" || action === "redo") {
         if (busy || savingPptx.current || printing.current) return;
         const focused = document.activeElement;
@@ -4022,8 +4105,9 @@ export default function App() {
   };
   useAndroidBack(source => {
     if (busy) return true;
+    if (modal === "table" || modal === "chart") { window.dispatchEvent(new Event("studio-request-close")); return true; }
     if (modal) { setModal(null); return true; }
-    if (pendingInk) { setPendingInk(null); return true; }
+    if (pendingInk) return true;
     if (presenting) {
       if (presentationInk.current?.handleKey(new KeyboardEvent("keydown", { key: "Escape" }))) return true;
       stopPresent(); return true;
@@ -4177,7 +4261,8 @@ export default function App() {
               }}
             />
             <span
-              className={`save-indicator ${saveStatus}`}
+              className={`save-indicator ${saveStatus}${hasFileChanges ? " file-dirty" : ""}`}
+              aria-label={saveStatus === "saved" && hasFileChanges ? "PPTX 미저장, 복구본 저장됨" : undefined}
               title={
                 saveStatus === "saved"
                   ? hasFileChanges
@@ -4189,7 +4274,7 @@ export default function App() {
               }
             >
               {saveStatus === "saved" ? (
-                <CheckCircle2 size={13} />
+                hasFileChanges ? <AlertCircle size={13} /> : <CheckCircle2 size={13} />
               ) : saveStatus === "saving" ? (
                 <LoaderCircle size={13} className="spin" />
               ) : (
@@ -4203,6 +4288,7 @@ export default function App() {
                     : "저장 실패"}
               </span>
             </span>
+            {hasFileChanges && <strong className="file-save-state">PPTX 미저장</strong>}
           </div>
           <div className="header-actions">
             <button
@@ -4452,8 +4538,15 @@ export default function App() {
                   <Save size={16} />
                   PPTX 저장<span>{shortcut("S")}</span>
                 </button>
-                <button onClick={()=>void savePptx(true)}><Save size={16}/>다른 이름으로 저장<span>{isMac?"⇧⌘S":"Ctrl+Shift+S"}</span></button>
+                <button onClick={()=>void savePptx(true)}><Save size={16}/>다른 이름으로 저장<span>{isMac?"⇧⌘S":"F12 / Ctrl+Shift+S"}</span></button>
                 {fileContext && <div className="file-current" title={fileContext.path}>현재 파일: {fileContext.path.split(/[\\/]/).at(-1)}</div>}
+                {visibleCount < deck.slides.length && (
+                  <label className="hidden-output">
+                    <input type="checkbox" checked={includeHidden}
+                      onChange={event => setIncludeHidden(event.target.checked)} />
+                    PDF·인쇄에 숨긴 슬라이드 포함 ({outputCount}/{deck.slides.length}장)
+                  </label>
+                )}
                 <button onClick={() => void exportPdf()}>
                   <FileDown size={16} />
                   PDF 내보내기
@@ -6505,7 +6598,11 @@ export default function App() {
                 <div className="shortcut-list">
                   {[
                     ["PPTX 저장", "⌘ / Ctrl + S"],
-                    ["다른 이름으로 저장", "⌘ / Ctrl + Shift + S"],
+                    ["다른 이름으로 저장", "F12 / Ctrl + Shift + S"],
+                    ["링크 삽입", "⌘ / Ctrl + K"],
+                    ["명령 검색", "⌘ / Ctrl + Shift + K"],
+                    ["이전 / 다음 슬라이드", "Page Up / Page Down"],
+                    ["축소판 처음 / 끝", "Home / End"],
                     ["파일 열기", "⌘ / Ctrl + O"],
                     ["인쇄", "⌘ / Ctrl + P"],
                     ["새 슬라이드", "⌘ / Ctrl + M"],
@@ -6780,7 +6877,7 @@ export default function App() {
       )}
       <div className="print-deck">
         <style>{`@media print { @page { size: ${deck.width / 96}in ${deck.height / 96}in; margin: 0; } }`}</style>
-        {printRendering && deck.slides.map((s) => (
+        {printRendering && deck.slides.filter(s => includeHidden || !s.hidden).map((s) => (
           <div
             className="print-slide"
             key={s.id}

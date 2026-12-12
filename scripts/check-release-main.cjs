@@ -8,9 +8,8 @@ function requireReleaseMain(cwd) {
   if (branch !== 'main' || (process.env.GITHUB_REF && process.env.GITHUB_REF !== 'refs/heads/main')) {
     throw new Error('Release work must run from the main branch.');
   }
-  if (git('status', '--porcelain', '--untracked-files=no')) {
-    throw new Error('Commit tracked changes before preparing a release.');
-  }
+  const changes = git('status', '--porcelain', '--untracked-files=no');
+  if (changes) throw new Error('Commit tracked changes before preparing a release:\n' + changes);
   const commit = git('rev-parse', 'HEAD');
   const remote = git('ls-remote', '--exit-code', 'origin', 'refs/heads/main').split(/\s+/)[0];
   if (commit !== remote) throw new Error('Release source must match the current origin/main commit.');

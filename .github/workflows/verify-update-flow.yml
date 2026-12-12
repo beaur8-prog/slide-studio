@@ -97,16 +97,16 @@ jobs:
           $version = if (Test-Path release/fixture.json) { node -p 'require("./release/fixture.json").version' } else { node -p 'require("./package.json").version' }
           $baseline = if (Test-Path release/baseline/Slide-Studio-Setup-x64.exe) { @{BaselineSetup=(Join-Path $PWD 'release/baseline/Slide-Studio-Setup-x64.exe'); BaselineVersion=(node -p 'require("./release/baseline/fixture.json").version')} } else { @{} }
           ./scripts/qa-update-progress-windows.ps1 -Setup (Join-Path $PWD 'release/Slide-Studio-Setup-x64.exe') -Version $version @baseline
+      - run: npm run release:check
+        if: github.ref == 'refs/heads/main' && inputs.published_fixture != true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: success() && inputs.published_fixture != true
+        if: success() && github.ref == 'refs/heads/main' && inputs.published_fixture != true
         with:
           name: verified-update-installer-windows
           retention-days: 7
           path: |
             release/Slide-Studio-Setup-x64.exe
             release/BUILD-win-setup-x64.json
-            release/Slide-Studio-win-x64.zip
-            release/BUILD-win-x64.json
             release/Slide-Studio-win-x64.zip
             release/BUILD-win-x64.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

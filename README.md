@@ -20,7 +20,7 @@ PPTX 그림에 지정한 단색 테두리의 색·두께·투명도·점선도 �
 
 1.6.20은 [Office Studio PR #1](https://github.com/beaur8-prog/office-studio/pull/1)의 Windows 설치 도우미 시작 확인을 반영합니다. **종료하고 업데이트**를 누르면 도우미의 준비 응답을 받은 뒤 기존 문서 종료 확인을 진행합니다. 도우미가 시작하지 못하면 앱을 열어 둔 채 로그 폴더와 **설치 파일 보기**를 안내합니다. [병합·검증 기록](qa/UPDATER-HANDOFF-2026-10-31.md)을 참고하세요.
 
-설치된 앱은 자동 확인이 켜져 있으면 실행 15초 뒤와 이후 6시간마다 이 저장소의 최신 정식 릴리스를 확인합니다. 다운로드 크기·SHA-256을 검증한 뒤 사용자가 설치를 선택해야 진행합니다. Windows 설치형 앱은 별도 진행 창에 **종료 대기 → 파일 검증 → 설치 → 설치 버전 확인 → 재실행**을 표시하고 문서 저장·종료가 완료된 뒤 설치합니다. 문서 종료를 취소하면 설치도 취소하며, 설치 결과는 다시 실행된 앱의 업데이트 창에서 확인합니다. Windows에서는 Alt 키로 도움말 메뉴를 열 수 있습니다. Mac은 배포 인증서가 없어 내려받은 ZIP의 수동 교체를 안내하고 Linux는 공식 페이지에서 `.deb`를 받아 직접 설치합니다. 공개 다운로드의 현재 버전은 [1.6.21](https://github.com/beaur8-prog/slide-studio/releases/tag/v1.6.21)입니다. 아래 개발 버전 개선은 다음 별도 배포 때 포함됩니다. 첫 업데이트 지원 버전은 직접 설치해야 합니다. `npm run test:updates`로 업데이트 로직을 확인합니다.
+설치된 앱은 자동 확인이 켜져 있으면 실행 15초 뒤와 이후 6시간마다 이 저장소의 최신 정식 릴리스를 확인합니다. 다운로드 크기·SHA-256을 검증한 뒤 사용자가 설치를 선택해야 진행합니다. Windows 설치형 앱은 별도 진행 창에 **종료 대기 → 파일 검증 → 설치 → 설치 버전 확인 → 재실행**을 표시하고 문서 저장·종료가 완료된 뒤 설치합니다. 문서 종료를 취소하면 설치도 취소하며, 설치 결과는 다시 실행된 앱의 업데이트 창에서 확인합니다. Windows에서는 Alt 키로 도움말 메뉴를 열 수 있습니다. Mac은 배포 인증서가 없어 내려받은 ZIP의 수동 교체를 안내하고 Linux는 공식 페이지에서 `.deb`를 받아 직접 설치합니다. 공개 버전은 [릴리스 페이지](https://github.com/beaur8-prog/slide-studio/releases)에서 확인하세요. 첫 업데이트 지원 버전은 직접 설치해야 합니다. `npm run test:updates`로 업데이트 로직을 확인합니다.
 
 **1.6.9**는 실제 편집 흐름에서 발견한 미저장 작업 보호, 텍스트·노트 실행 취소/다시 실행, 저장 직후 입력 이력, 슬라이드 잘라내기, 문서 용량 초과 방지, 표 옵션·빈 셀 서식 보존, Mac 발표 재시작과 Windows 발표 종료 후 전체 화면 복원 문제를 수정했습니다. [1.6.9 변경·검증 기록](qa/RELEASE-1.6.9.md)을 확인하세요.
 
@@ -32,7 +32,7 @@ PPTX 그림에 지정한 단색 테두리의 색·두께·투명도·점선도 �
 
 ## 개발 버전의 편집 사용성 개선
 
-다음 기능은 **개발 버전 1.6.23**에 반영하며, 공개 다운로드 파일은 별도 배포 때 갱신합니다.
+다음 기능은 **개발 버전 1.6.23**부터 반영했습니다.
 
 앱 버전은 상단 로고 옆과 **파일** 메뉴 아래에서 확인합니다. 데스크톱의 **도움말 → Slide Studio 정보**에서도 확인할 수 있습니다. 작은 창에서도 버전 표시는 유지됩니다.
 
@@ -227,6 +227,8 @@ npm run package:linux  # Linux amd64 DEB 생성, macOS/Linux + Python 3
 ```
 
 테스트는 설치된 Google Chrome을 사용합니다. PPTX 왕복 변환, 슬라이드 순서, 테마·레이아웃 상속, 한글 조합·저장·실행 취소, 300장 편집 성능, 잘못된 프로젝트 입력과 압축 파일 경계 조건을 확인합니다. 공개 자료 회귀 검사는 `python3 scripts/fetch-qa-samples.py`로 받은 샘플이 필요하며, 배포용 자산 검사는 먼저 빌드해야 합니다. `npm run package` / `npm run package:mac`은 Mac 앱 번들과 ZIP을 만듭니다. `npm run package:win`은 공식 Electron Windows x64 런타임의 SHA-256을 검증한 뒤 PC용 ZIP과 NSIS 설치 프로그램을 만듭니다. NSIS와 7-Zip이 필요하며 Mac에서는 `brew install makensis sevenzip`으로 준비합니다. 기존 ZIP으로 설치 파일만 다시 만들려면 `npm run package:win:setup`을 사용합니다. 앱은 로컬 임시 서명을 사용하며 Apple 공증 배포본은 아닙니다.
+
+배포용 패키지는 변경 사항을 GitHub `main`에 올린 뒤 같은 커밋에서 `npm run release:mac`, `npm run release:win`, 또는 `npm run release:linux`로 만듭니다. Windows Actions 파일을 배포할 때도 `main`에서 실행합니다. 배포 직전에 `npm run release:check`로 빌드에 사용한 커밋을 다시 확인하고, 새 태그를 그 커밋에 지정합니다. Android 배포 절차는 [Office Studio의 Android 안내](https://github.com/beaur8-prog/office-studio/blob/main/android/README.md)를 참고하세요.
 
 macOS의 동기화 폴더가 앱 번들에 Finder 메타데이터를 추가할 수 있으므로 배포에는 서명 검증을 마친 임시 빌드에서 생성한 ZIP을 사용합니다. 패키징과 네이티브 연동은 [DESKTOP.md](DESKTOP.md)에 설명했습니다.
 

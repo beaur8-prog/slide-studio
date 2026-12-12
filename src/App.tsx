@@ -4,7 +4,7 @@ import {
   textUndoCheckpoints,
   type TextUndoSession,
 } from "./text-undo";
-import { version as appVersion } from "../package.json";
+import { version as desktopVersion } from "../package.json";
 import UpdateDialog from "./UpdateDialog";
 import { useAppUpdates, updateLabels } from "./updates";
 import { isVideoFile, readVideo, VIDEO_ACCEPT, type DeferredVideos } from "./video";
@@ -215,6 +215,10 @@ import AndroidEditorBar, { type AndroidEditorHandle } from "./AndroidEditorBar";
 import AndroidPresentationControls from "./AndroidPresentationControls";
 import "./android.css";
 
+const androidConfig = window.__studioHostConfig;
+const appVersion = androidRuntime && androidConfig?.studio === "slide"
+  ? androidConfig.version ?? desktopVersion
+  : desktopVersion;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const shortcut = (key: string) => (isMac ? `⌘${key}` : `Ctrl+${key}`);
 
@@ -2116,7 +2120,7 @@ export default function App() {
         setFileContext(typeof result === "string" ? undefined : result);
       return !!result;
     }
-    if (androidRuntime && window.slideStudioAndroid) {
+    if (androidRuntime && window.slideStudioAndroid?.saveFile) {
       return window.slideStudioAndroid.saveFile({ name, data, type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
     }
     const url = URL.createObjectURL(new Blob([new Uint8Array(data)]));
@@ -2275,6 +2279,10 @@ export default function App() {
         setBusy("파일 열기 선택창을 기다리고 있습니다");
         const file = await window.desktop.openFile();
         if (file) await readFile(file.name, file.data, file.context);
+      } else if (androidRuntime && window.slideStudioAndroid?.openFile) {
+        setBusy("파일 열기 선택창을 기다리고 있습니다");
+        const file = await window.slideStudioAndroid.openFile();
+        if (file) await readFile(file.name, file.data);
       } else fileInput.current?.click();
     } catch (error) {
       notify(

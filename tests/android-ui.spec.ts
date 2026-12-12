@@ -978,3 +978,30 @@ test("Android ribbon tabs expose insertion, design, transitions, show and view w
   await expect(page.locator(".android-editor")).toBeVisible();
   await clean(page);
 });
+
+test("unified main keeps the Android host version and native file picker", async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as any;
+    state.__studioHostConfig = { studio: "slide", version: "1.0.8" };
+    state.slideStudioAndroid = {
+      openFile: async () => {
+        state.openCalls = (state.openCalls ?? 0) + 1;
+        return state.nativeFixture
+          ? { name: "native.pptx", data: new Uint8Array(state.nativeFixture) }
+          : null;
+      },
+    };
+  });
+  await page.goto("http://127.0.0.1:5190");
+  await expect(page.locator(".android-home small")).toHaveText("v1.0.8 · Android");
+  const openButton = page.getByRole("button", { name: "파일 열기", exact: true });
+  await openButton.click();
+  await expect.poll(() => page.evaluate(() => (window as any).openCalls)).toBe(1);
+  await expect(page.locator(".busy-backdrop")).toHaveCount(0);
+  const bytes = await fixture(page);
+  await page.evaluate((data) => { (window as any).nativeFixture = data; }, [...bytes]);
+  await openButton.click();
+  await expect(page.getByTestId("android-slide-viewport")).toBeVisible();
+  await expect(page.locator(".android-slide-position")).toContainText("Alpha Beta 1");
+  await clean(page);
+});

@@ -73,7 +73,7 @@ async function desktop(profile: string, documents: string) {
   };
   vm.runInNewContext(
     (await fs.readFile(filename, "utf8")) +
-      "\nmainWindow = windowUnderTest; installIPC();",
+      "\nwindowUnderTest.webContents.ipc=require('electron').ipcMain; const editor=attachEditor(windowUnderTest, {id:randomUUID()}, file => editor.readPresentationFile(file)); this.contexts=editor.fileContexts;",
     sandbox,
   );
   const event = { sender: contents, senderFrame: frame };

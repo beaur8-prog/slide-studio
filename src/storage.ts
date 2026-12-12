@@ -2,12 +2,15 @@ import type { Deck } from "./types";
 import { encodeRecovery, decodeRecovery, jsonBlob, JsonBlobSizeError } from "./recovery-encoding";
 import { documentCapacityError } from "./document-limits";
 const DB_NAME = "slide-studio";
-const REVISION_KEY = "current-revision";
+const desktop = typeof window !== "undefined" ? window.desktop : undefined;
+const session = desktop?.activeSessions && desktop.windowSessionId;
+const CURRENT_KEY = session ? "window:" + session : "current";
+const REVISION_KEY = CURRENT_KEY + "-revision";
 const PRESERVATION_REQUIRED = "recovery-required";
 const validRevision = (value: unknown): value is string => typeof value === "string" && /^[\da-f-]{36}$/i.test(value);
 const DATA_PREFIX = "recovery-quarantine:data:";
 const META_PREFIX = "recovery-quarantine:meta:";
-const LOCK_NAME = "slide-studio-recovery-current";
+const LOCK_NAME = "slide-studio-recovery-" + CURRENT_KEY;
 const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024;
 const MAX_ARCHIVE_BLOBS = 65533; // With record.json, stay below ZIP2's 0xffff ZIP64 sentinel.
 const downloadSizeError = () => new Error("복구 데이터가 256 MiB보다 커서 이 창에서 내려받을 수 없습니다. 원본은 앱에 보관되어 있습니다.");
@@ -54,7 +57,7 @@ function requestValue<T>(request: IDBRequest<T>): Promise<T> {
 async function snapshot(db: IDBDatabase) {
   const store = db.transaction("documents").objectStore("documents");
   const [raw, revision] = await Promise.all([
-    requestValue(store.get("current")), requestValue(store.get(REVISION_KEY)),
+    requestValue(store.get(CURRENT_KEY)), requestValue(store.get(REVISION_KEY)),
   ]);
   return { raw, revision: typeof revision === "string" ? revision : undefined };
 }
@@ -92,7 +95,7 @@ async function quarantine(db: IDBDatabase, source: Awaited<ReturnType<typeof sna
       try {
         store.put(source.raw, DATA_PREFIX + backup.id);
         store.put(backup, META_PREFIX + backup.id);
-        store.delete("current");
+        store.delete(CURRENT_KEY);
         store.put(crypto.randomUUID(), REVISION_KEY);
       } catch { tx.abort(); }
     };
@@ -203,7 +206,7 @@ export async function recoveryDownload(id?: string): Promise<{ blob: Blob; name:
   let raw: unknown;
   try {
     raw = await requestValue(db.transaction("documents").objectStore("documents")
-      .get(id ? DATA_PREFIX + id : "current"));
+      .get(id ? DATA_PREFIX + id : CURRENT_KEY));
   } finally { db.close(); }
   if (raw === undefined) throw new Error("복구 기록을 찾을 수 없습니다.");
   // Known Blob envelopes contain the original JSON bytes. Do not parse or
@@ -287,7 +290,7 @@ export async function saveAutosave(deck: Deck): Promise<void> {
         let protectedCurrent = false;
         const refuse = () => { protectedCurrent = true; autosaveBlocked = true; tx.abort(); };
         const write = () => {
-          try { store.put(stored, "current"); store.put(crypto.randomUUID(), REVISION_KEY); }
+          try { store.put(stored, CURRENT_KEY); store.put(crypto.randomUUID(), REVISION_KEY); }
           catch { tx.abort(); }
         };
         const request = store.get(REVISION_KEY);
@@ -296,7 +299,7 @@ export async function saveAutosave(deck: Deck): Promise<void> {
           if (validRevision(request.result)) { write(); return; }
           // Unversioned legacy data must pass the start-up validator before it
           // can be replaced. Checking its key does not clone the large value.
-          const existing = store.getKey("current");
+          const existing = store.getKey(CURRENT_KEY);
           existing.onsuccess = () => { if (existing.result !== undefined) refuse(); else write(); };
         };
         tx.oncomplete = () => resolve();
@@ -305,4 +308,30 @@ export async function saveAutosave(deck: Deck): Promise<void> {
       });
     } finally { db.close(); }
   });
+}
+
+// Enumerate before checking ownership. A window created during cleanup cannot
+// have an ID in this snapshot. Never remove legacy or quarantined records.
+export async function clearClosedWindows() {
+  if (!desktop?.activeSessions || !session) return;
+  const db = await database();
+  try {
+    const keys = await requestValue(db.transaction("documents").objectStore("documents").getAllKeys());
+    const live = new Set(await desktop.activeSessions());
+    const tx = db.transaction("documents", "readwrite");
+    const store = tx.objectStore("documents");
+    for (const key of keys) {
+      if (typeof key !== "string" || !/^window:[a-f0-9-]{36}$/i.test(key) || live.has(key.slice(7))) continue;
+      const revision = store.get(key + "-revision");
+      revision.onsuccess = () => {
+        if (!validRevision(revision.result)) return;
+        store.delete(key);
+        store.delete(key + "-revision");
+      };
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
 }

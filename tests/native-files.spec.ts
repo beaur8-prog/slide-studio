@@ -98,8 +98,8 @@ for (const platform of ['win32', 'darwin']) {
         },
       } : realRequire(id),
     };
-    vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nthis.startWindow = createWindow; this.installIPC = installIPC; this.installMenu = installMenu; this.presenterWindows = presenterWindows;', sandbox);
-    sandbox.installIPC();
+    vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nthis.startWindow = createWindow; this.installMenu = installMenu; this.presenterWindows = () => editors.get(currentWindow()).presenterWindows;', sandbox);
+    (contents as any).ipc = sandbox.require('electron').ipcMain;
     sandbox.installMenu();
     await sandbox.startWindow();
     for (const command of ['get-update-state', 'check-updates', 'download-update', 'install-update', 'cancel-update', 'reveal-update', 'open-update-page']) {
@@ -162,7 +162,7 @@ for (const platform of ['win32', 'darwin']) {
     const presenterFrame = { url: contents.mainFrame.url + '#presenter=00000000-0000-4000-8000-000000000001' };
     const presenterContents = { mainFrame: presenterFrame };
     const presenter = { isDestroyed: () => false, webContents: presenterContents };
-    sandbox.presenterWindows.add(presenter);
+    sandbox.presenterWindows().add(presenter);
     const presenterEvent = { sender: presenterContents, senderFrame: presenterFrame };
     expect(() => loadFont(presenterEvent, '/private/font.ttf')).toThrow('no paths or arguments');
     expect(() => textClipboard(presenterEvent, 'copy')).toThrow('editor window');
@@ -172,7 +172,7 @@ for (const platform of ['win32', 'darwin']) {
     expect(() => loadFont(presenterEvent)).toThrow('editor window');
     presenterFrame.url = contents.mainFrame.url;
     expect(() => loadFont(presenterEvent)).toThrow('editor window');
-    sandbox.presenterWindows.delete(presenter);
+    sandbox.presenterWindows().delete(presenter);
     if (platform === 'darwin') expect(await loadFont(event)).toBeNull();
     updateTheme(event, 'light');
     updateTheme(event, 'dark');

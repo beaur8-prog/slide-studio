@@ -15,14 +15,20 @@ async function desktop(platform: string, argv: string[] = []) {
   let ready = false;
   const whenReady = new Promise<void>(resolve => { resolveReady = resolve; });
   const events = new EventEmitter();
-  const handlers = new Map<string, (...args: any[]) => any>();
+  const windows: { handlers: Map<string, (...args: any[]) => any>; contents: any }[] = [];
   const frame = { url: pathToFileURL(path.resolve('dist/index.html')).href };
   const notices: unknown[][] = [];
-  const contents = Object.assign(new EventEmitter(), {
-    mainFrame: frame,
-    setWindowOpenHandler() {},
-    send: (...args: unknown[]) => notices.push(args),
-  });
+  function makeContents() {
+    const handlers = new Map<string, (...args: any[]) => any>();
+    const contents = Object.assign(new EventEmitter(), {
+      ipc: { handle: (name: string, fn: any) => handlers.set(name, fn), on() {} },
+      mainFrame: frame,
+      setWindowOpenHandler() {},
+      send: (...args: unknown[]) => notices.push(args),
+    });
+    windows.push({ handlers, contents });
+    return contents;
+  }
   let windowCount = 0, destroyed = false;
   let resolveDialog!: (value: any) => void;
   let rejectDialog!: (error: Error) => void;
@@ -44,7 +50,7 @@ async function desktop(platform: string, argv: string[] = []) {
     require: (id: string) => id === 'electron' ? {
       app,
       BrowserWindow: class extends EventEmitter {
-        webContents = contents;
+        webContents = makeContents();
         constructor() { super(); windowCount++; }
         isDestroyed() { return destroyed; }
         isMinimized() { return false; }
@@ -64,12 +70,13 @@ async function desktop(platform: string, argv: string[] = []) {
     }) } : require(id),
   };
   vm.runInNewContext(await fs.readFile(filename, 'utf8'), sandbox);
-  const event = { sender: contents, senderFrame: frame };
+  const event = (index = 0) => ({ sender: windows[index].contents, senderFrame: frame });
   return {
-    profile, events, handlers, notices, event, panels, preferences,
+    profile, events, get handlers(){return windows[0].handlers;}, notices, get event(){return event();}, panels, preferences,
     count: () => windowCount,
     async ready() { ready = true; resolveReady(); await new Promise(resolve => setTimeout(resolve, 20)); },
-    take: (...args: any[]) => handlers.get('slide-studio:take-requested-file')!(event, ...args),
+    take: (...args: any[]) => windows[0].handlers.get('slide-studio:take-requested-file')!(event(), ...args),
+    takeAt: (index: number) => windows[index].handlers.get('slide-studio:take-requested-file')!(event(index)),
     finishDialog: (value: any) => resolveDialog(value),
     failDialog: (error: Error) => rejectDialog(error),
     destroy() { destroyed = true; },
@@ -93,13 +100,13 @@ test('Finder requests received before ready survive until the trusted editor ask
     expect(await app.take()).toMatchObject({ name: '한글 발표 자료.PPTX' });
     expect(await app.take()).toBeNull();
     const recent = JSON.parse(await fs.readFile(path.join(app.profile, 'recent-presentations.json'), 'utf8'));
-    expect(JSON.stringify(recent)).toContain(file);
+    expect(recent.files[0].path).toBe(await fs.realpath(file));
     const directory = JSON.parse(await fs.readFile(path.join(app.profile, 'file-dialog-location.json'), 'utf8'));
     expect(directory.directory).toBe(app.profile);
   } finally { await fs.rm(app.profile, { recursive: true, force: true }); }
 });
 
-for (const platform of ['win32', 'linux']) test(`${platform} startup and second-instance launch arguments open in order in one editor`, async () => {
+for (const platform of ['win32', 'linux']) test(`${platform} startup and second-instance arguments use one editor per distinct path`, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'slide-launch-paths-'));
   const first = path.join(root, '첫 발표.pptx'), second = path.join(root, '두 번째.pptx');
   await fs.writeFile(first, 'first'); await fs.writeFile(second, 'second');
@@ -108,13 +115,13 @@ for (const platform of ['win32', 'linux']) test(`${platform} startup and second-
     await app.ready();
     expect((await app.take()).name).toBe('첫 발표.pptx');
     app.events.emit('second-instance', {}, ['Slide Studio', '두 번째.pptx', first], root);
-    expect(app.notices.some(item => item[0] === 'slide-studio:open-requested')).toBe(true);
-    expect((await app.take()).name).toBe('두 번째.pptx');
-    expect((await app.take()).name).toBe('첫 발표.pptx');
+    await expect.poll(app.count).toBe(2);
+    expect((await app.takeAt(1)).name).toBe('두 번째.pptx');
     expect(await app.take()).toBeNull();
     app.events.emit('second-instance', {}, ['Slide Studio', pathToFileURL(second).href], root);
-    expect((await app.take()).name).toBe('두 번째.pptx');
-    expect(app.count()).toBe(1);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(await app.takeAt(1)).toBeNull();
+    expect(app.count()).toBe(2);
   } finally { await fs.rm(root, { recursive: true, force: true }); await fs.rm(app.profile, { recursive: true, force: true }); }
 });
 
@@ -124,18 +131,21 @@ test('OS file reads reject untrusted callers and arbitrary paths; a missing requ
     await app.ready();
     const file = path.join(app.profile, 'valid.pptx'); await fs.writeFile(file, 'valid');
     const open = (name: string) => app.events.emit('open-file', { preventDefault() {} }, path.join(app.profile, name));
-    open('missing.pptx'); open('valid.pptx');
+    open('missing.pptx');
+    await expect.poll(app.count).toBe(2);
+    open('valid.pptx');
+    await expect.poll(app.count).toBe(3);
     const take = app.handlers.get('slide-studio:take-requested-file')!;
     expect(() => take({ ...app.event, sender: {} })).toThrow('editor window');
     expect(() => app.take('/private/arbitrary.pptx')).toThrow('경로나 인수');
-    const error = await app.take().then(() => '', (error: unknown) => String(error));
+    const error = await app.takeAt(1).then(() => '', (error: unknown) => String(error));
     expect(error).toContain('ENOENT');
-    expect((await app.take()).name).toBe('valid.pptx');
+    expect((await app.takeAt(2)).name).toBe('valid.pptx');
     expect(await app.take()).toBeNull();
   } finally { await fs.rm(app.profile, { recursive: true, force: true }); }
 });
 
-test('an OS request waits for an existing native file dialog without being consumed', async () => {
+test('an OS request opens independently of an existing native file dialog', async () => {
   const app = await desktop('darwin');
   try {
     await app.ready();
@@ -144,8 +154,9 @@ test('an OS request waits for an existing native file dialog without being consu
     const file = path.join(app.profile, 'after-dialog.pptx'); await fs.writeFile(file, 'valid');
     app.events.emit('open-file', { preventDefault() {} }, file);
     expect(app.take()).toBeNull();
+    await expect.poll(app.count).toBe(2);
+    expect((await app.takeAt(1)).name).toBe('after-dialog.pptx');
     app.finishDialog({ canceled: true }); await opening;
-    expect((await app.take()).name).toBe('after-dialog.pptx');
     expect(await app.take()).toBeNull();
   } finally { await fs.rm(app.profile, { recursive: true, force: true }); }
 });

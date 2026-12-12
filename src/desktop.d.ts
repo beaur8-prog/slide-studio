@@ -6,6 +6,14 @@ declare global {
     desktop?: {
       readonly platform?: string;
       readonly windowSessionId?: string;
+      readonly initialLayout?: string;
+      readonly recovering?: boolean;
+      newWindow?(layout: string): Promise<void>;
+      activeSessions?(): Promise<string[]>;
+      markDirty?(dirty: boolean): void;
+      importFailed?(): void;
+      shareCopy?(token: string, data: unknown): void;
+      readCopy?(token: string): Promise<unknown>;
       getUpdateState?(): Promise<AppUpdateState>;
       checkUpdates?(): Promise<AppUpdateState>;
       downloadUpdate?(): Promise<AppUpdateState>;
@@ -44,7 +52,7 @@ declare global {
       takeRequestedFile?(): Promise<OpenPresentationFile | null>;
       onOpenRequested?(callback: () => void): () => void;
       recentFiles?(): Promise<RecentPresentationFile[]>;
-      openRecentFile?(id: string): Promise<OpenPresentationFile>;
+      openRecentFile?(id: string): Promise<OpenPresentationFile | null>;
       exportPDF(name: string): Promise<string | null>;
       print(): Promise<boolean>;
       onMenu(callback: (action: string) => void): () => void;

@@ -10,6 +10,14 @@ On Macs where Documents is managed by a File Provider, Finder may add metadata t
 
 The editor runs locally, with no account or PowerPoint installation required. File → Open reads `.slide` and `.pptx` files. File → Save exports the editable Slide Studio project; the Export commands write PowerPoint or PDF files. These commands use native dialogs. Files are limited to 256 MiB, with separate limits for expanded archive contents, images and objects. Autosave is stored in the app's local profile at `~/Library/Application Support/Slide Studio` on macOS or `%APPDATA%/Slide Studio` on Windows. Linux uses `$XDG_CONFIG_HOME/Slide Studio`, defaulting to `~/.config/Slide Studio`.
 
+## Editing multiple presentations
+
+Open one or more PPTX or Slide files with Ctrl+O, the recent files list, or the operating system. Each distinct file opens in its own editor. Opening the same path again focuses that editor. Ctrl+N creates a new window after layout selection. Ctrl+W closes the current window. Copy and paste slides between editors with Ctrl+C and Ctrl+V. On macOS use Command in place of Ctrl.
+
+Each window owns its undo history, save capability, presentation controls and recovery buffer. Save As refuses a destination in use by another editor. After an unexpected exit, unsaved presentations reopen from the last completed autosave. Recovered documents require a destination on the next save. Closing a document and explicitly discarding edits removes its recovery marker.
+
+On Windows, run `node scripts/qa-multi-window.cjs` after building. It uses a temporary profile and fixture files, writes to the system clipboard, and simulates a crash of the test process. Set `SLIDE_TEST_EXE` to test a packaged executable.
+
 ## Run and rebuild
 
 ```sh

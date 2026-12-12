@@ -27,7 +27,7 @@ async function ipc(profile: string, platform: string) {
         showMessageBox: async () => replies.shift() ?? { response: 1 } },
     } : realRequire(id),
   };
-  vm.runInNewContext((await fs.readFile(filename, "utf8")) + "\nmainWindow=windowUnderTest; installIPC(); this.contexts=fileContexts;", sandbox);
+  vm.runInNewContext((await fs.readFile(filename, "utf8")) + "\nwindowUnderTest.webContents.ipc=require('electron').ipcMain; const editor=attachEditor(windowUnderTest, {id:randomUUID()}, file => editor.readPresentationFile(file)); this.contexts=editor.fileContexts;", sandbox);
   const trusted = { sender: contents, senderFrame: frame };
   return { dialogs, replies, trusted, contexts: sandbox.contexts,
     call: async (payload: unknown, event = trusted) => { try { return await handlers.get("slide-studio:save-recovery-data")(event, payload); } catch (error: any) { throw new Error(error.message); } } };

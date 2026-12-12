@@ -178,7 +178,7 @@ import {
 import SlideCanvas, { SlideVisual } from "./SlideCanvas";
 import { exportPptx, importPptx, parseDeckJson, validateDeck } from "./io";
 import { mergePptxSources, replaceSlideTransition } from "./pptx-preservation";
-import { loadAutosave, saveAutosave, listRecoveryBackups, backupAutosave, AutosaveRecoveryError } from "./storage";
+import { clearClosedWindows, loadAutosave, saveAutosave, listRecoveryBackups, backupAutosave, AutosaveRecoveryError } from "./storage";
 import RecoveryBackups, { RecoveryNotice } from "./RecoveryBackups";
 import { restoreWindowBuffer } from "./startup";
 import type { RecentPresentationFile } from "./types";
@@ -461,7 +461,13 @@ export default function App() {
   const printRendering = usePrintRendering();
   const [history, setHistory] = useState<History>(() => ({
     past: [],
-    present: blankDeck(),
+    present: (() => {
+      const initial = window.desktop?.initialLayout;
+      if (initial === "sample") return sampleDeck();
+      const next = blankDeck();
+      if (initial && initial !== "title") next.slides = [newSlide(initial)];
+      return next;
+    })(),
     future: [],
   }));
   const deck = useMemo(
@@ -715,7 +721,7 @@ export default function App() {
   } | null>(null);
   const colorSelection = useRef<TextMenuSelection | undefined>(undefined);
   const closeObjectMenu = useCallback(() => setObjectMenu(null), []);
-  const [layout, setLayout] = useState("title");
+  const [layout, setLayout] = useState(window.desktop?.initialLayout === "sample" ? "title" : window.desktop?.initialLayout || "title");
   const [zoom, setZoom] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(0.6);
   const scale = zoom === null ? fitScale : zoom;
@@ -844,8 +850,9 @@ export default function App() {
     void window.desktop?.setChromeTheme?.(chromeTheme).catch(() => {});
   }, [chromeTheme]);
   useEffect(() => {
-    document.title = `${deck.name} — Slide Studio`;
-  }, [deck.name]);
+    const filename = fileContext?.path.split(/[\\/]/).pop();
+    document.title = (filename || deck.name) + " — Slide Studio";
+  }, [deck.name, fileContext]);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -1298,13 +1305,15 @@ export default function App() {
 
   useEffect(() => {
     let disposed = false;
+    void clearClosedWindows().catch(() => {});
     loadAutosave(validateDeck)
       .then((saved) => {
         if (disposed) return;
         if (saved && androidRuntime) setAndroidRecovery(saved);
-        if (saved && restoreWindowBuffer && !androidRuntime) {
+        if (saved && (restoreWindowBuffer || window.desktop?.recovering) && !androidRuntime) {
           setHistory({ past: [], present: saved, future: [] });
-          setFileSnapshot(restoredFileChanges.current ? null : saved);
+          setFileSnapshot(window.desktop?.recovering || restoredFileChanges.current ? null : saved);
+          if (window.desktop?.recovering) notify("저장하지 않은 문서를 복구했습니다. 다른 이름으로 저장해 주세요.");
           setActiveId(saved.slides[0].id);
         }
         loadedRef.current = true;
@@ -1373,6 +1382,7 @@ export default function App() {
   };
   useEffect(() => {
     if (!ready) return;
+    if (loadedRef.current || hasFileChanges) window.desktop?.markDirty?.(hasFileChanges);
     try { sessionStorage.setItem("slide-studio-file-dirty", String(hasFileChanges)); }
     catch { /* File protection still works when session storage is unavailable. */ }
   }, [ready, hasFileChanges]);
@@ -1747,6 +1757,7 @@ export default function App() {
     html?: string,
   ) => {
     clipboardToken.current = uid();
+    window.desktop?.shareCopy?.(clipboardToken.current, clipboard.current);
     const fill = (data: DataTransfer) => {
       data.setData("text/plain", text);
       data.setData("text/html",`<span data-slide-studio-copy="${clipboardToken.current}"></span>`+(html||""));
@@ -2263,6 +2274,7 @@ export default function App() {
         setAndroidHasOriginal(true);
       }
     } catch (error) {
+      window.desktop?.importFailed?.();
       notify(
         `파일 열기 실패: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -2328,6 +2340,12 @@ export default function App() {
     setAndroidRecovery(null);
   };
   const createDocument = async (isSample = false) => {
+    if (window.desktop?.newWindow) {
+      setModal(null);
+      try { await window.desktop.newWindow(isSample ? "sample" : layout); }
+      catch { notify("새 창을 열지 못했습니다."); }
+      return;
+    }
     if (!canReplaceDocument()) return;
     if (androidRuntime && (busy || openingFile.current || savingPptx.current)) return;
     if (androidRuntime) setBusy("새 문서를 준비하고 있습니다");
@@ -2738,6 +2756,16 @@ export default function App() {
         void savePptx(e.shiftKey);
         return;
       }
+      if (cmd && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "w" && window.desktop?.newWindow) {
+        e.preventDefault();
+        if (!e.repeat && !busy) window.close();
+        return;
+      }
+      if (cmd && !e.altKey && e.key.toLowerCase() === "n" && window.desktop?.newWindow) {
+        e.preventDefault();
+        if (!modal && !busy) setModal("new");
+        return;
+      }
       if (cmd && !e.altKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openProject();
@@ -3124,6 +3152,20 @@ export default function App() {
         return;
       }
       const html=e.clipboardData?.getData('text/html');
+      const token = e.clipboardData?.getData("application/x-slide-studio") ||
+        html?.match(/data-slide-studio-copy="([a-f0-9-]{36})"/i)?.[1];
+      if (token && window.desktop?.readCopy) {
+        e.preventDefault();
+        const context = clipboardContext.current;
+        void window.desktop.readCopy(token).then(data => {
+          if (context !== clipboardContext.current) return;
+          if (!data) { notify("원본에서 다시 복사해 주세요."); return; }
+          clipboard.current = data as typeof clipboard.current;
+          clipboardToken.current = token;
+          pasteSelection();
+        }).catch(() => notify("붙여넣지 못했습니다."));
+        return;
+      }
       if(html){
         try{
           const source=readStudioTable(html);
@@ -6453,6 +6495,7 @@ export default function App() {
                 onOpen={async (id) => {
                   const file = await window.desktop?.openRecentFile?.(id);
                   if (file) await readFile(file.name, file.data, file.context);
+                  else setModal(null);
                 }}
               />
             ) : modal === "shortcuts" ? (
@@ -6602,8 +6645,8 @@ export default function App() {
             {
               icon: <ClipboardPaste size={16} />,
               label: "슬라이드 붙여넣기",
-              disabled: !clipboard.current.slides?.length && !clipboard.current.slide,
-              run: () => { pasteSelection(); setSlideMenu(null); },
+              disabled: !window.desktop?.readCopy && !clipboard.current.slides?.length && !clipboard.current.slide,
+              run: () => { if (window.desktop?.readCopy) void pasteFromClipboard(); else pasteSelection(); setSlideMenu(null); },
             },
           ] : [
             {
@@ -6625,9 +6668,9 @@ export default function App() {
             {
               icon: <ClipboardPaste size={16} />,
               label: "슬라이드 붙여넣기",
-              disabled: !clipboard.current.slides?.length && !clipboard.current.slide,
+              disabled: !window.desktop?.readCopy && !clipboard.current.slides?.length && !clipboard.current.slide,
               run: () => {
-                pasteSelection();
+                if (window.desktop?.readCopy) void pasteFromClipboard(); else pasteSelection();
                 setSlideMenu(null);
               },
             },

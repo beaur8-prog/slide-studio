@@ -23,6 +23,7 @@ import {
   type Preview,
 } from "./draft";
 import type { DraftBlock } from "./contract";
+import { createDeck, type CreationFrame } from "./create";
 
 type Command = {
   [K in Tool]: { name: K; args: z.infer<(typeof schemas)[K]> };
@@ -70,6 +71,8 @@ const lifetime = 5 * 60_000;
 export function createSlideApi(editor: Editor, edit: boolean) {
   const documentId = uid(),
     windowId = uid();
+  let creation: AbortController | undefined;
+  let consumed = false;
   let target:
     | {
         targetId: string;
@@ -166,7 +169,11 @@ export function createSlideApi(editor: Editor, edit: boolean) {
     return review;
   }
   function execute(tool: Tool, raw: unknown): Answer {
-    check(Object.hasOwn(schemas, tool), "UNSUPPORTED_OPERATION");
+    check(
+      Object.hasOwn(schemas, tool) && tool !== "office_create_presentation",
+      "UNSUPPORTED_OPERATION",
+    );
+    check(!creation, "EDITOR_BUSY");
     const parsed = schemas[tool].safeParse(raw);
     check(parsed.success, "INVALID_ARGUMENT");
     // The schema for the same discriminant validated the payload above.
@@ -226,6 +233,15 @@ export function createSlideApi(editor: Editor, edit: boolean) {
         units: "pt",
         maxOperations: 50,
         reviewMode: "required",
+        newPresentation: edit
+          ? {
+              tool: "office_create_presentation",
+              reviewMode: "none",
+              scope: "newBlankWindow",
+              maxSlides: 30,
+              autoSaveFile: false,
+            }
+          : false,
       };
     if (
       name === "office_get_outline" ||
@@ -480,7 +496,73 @@ export function createSlideApi(editor: Editor, edit: boolean) {
     approve,
     reject: invalidate,
     documentId,
-    dispose: clearJob,
+    dispose() {
+      creation?.abort();
+      clearJob();
+    },
+    cancelCreation() {
+      creation?.abort();
+    },
+    async create(
+      input: unknown,
+      paint: (frame?: CreationFrame) => void,
+    ): Promise<Answer> {
+      if (!edit || consumed) return { error: "ACCESS_DENIED" };
+      consumed = true;
+      const controller = new AbortController();
+      creation = controller;
+      try {
+        const start = current(),
+          base = start.deck;
+        check(
+          !start.busy &&
+            !start.previous &&
+            !job &&
+            !pending &&
+            base.slides.length === 1 &&
+            !base.slides[0].elements.length &&
+            !base.slides[0].notes,
+          "FRESH_WINDOW_REQUIRED",
+        );
+        const { deck, warnings } = await createDeck(
+          base,
+          input,
+          controller.signal,
+          paint,
+        );
+        const s = current();
+        check(!controller.signal.aborted, "CANCELLED");
+        check(
+          s.deck === base && s.revision === start.revision && !s.busy,
+          "REVISION_CONFLICT",
+        );
+        editor.commit(base, deck);
+        const after = current();
+        check(
+          after.previous === base && sameDocument(after.deck, deck),
+          "COMMIT_FAILED",
+        );
+        change = { id: uid(), before: base, revision: after.revision };
+        return {
+          documentId,
+          windowId,
+          name: deck.name,
+          totalSlides: deck.slides.length,
+          revision: after.revision,
+          changeId: change.id,
+          applied: true,
+          fileSaved: false,
+          possibleOverflow: warnings,
+        };
+      } catch (e) {
+        return {
+          error: e instanceof OfficeError ? e.message : "CREATION_FAILED",
+        };
+      } finally {
+        creation = undefined;
+        paint();
+      }
+    },
     detachPreview() {
       if (job) job.follow = false;
     },

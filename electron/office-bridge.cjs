@@ -7,7 +7,7 @@ const { randomUUID, randomBytes } = require("node:crypto");
 const { verifyIdentity, trustStore } = require("./office-trust.cjs");
 // Ordinary pairing is window-scoped. A remembered client must prove key
 // possession on every new pipe, independently of the profile descriptor.
-function createOfficeBridge() {
+function createOfficeBridge(createBlank) {
   const { version, buildRevision } = require("../package.json");
   const peers = new Map();
   const windows = new Set();
@@ -19,9 +19,14 @@ function createOfficeBridge() {
   const automatic = new Map(),
     calls = new Map(),
     ready = new Set();
+  // A one-time grant may also own windows it created, never other open files.
+  const created = new Map();
   const activeFor = (win) =>
-    automatic.get(win) ?? [...peers.values()].find((p) => p.win === win);
+    created.get(win) ??
+    automatic.get(win) ??
+    [...peers.values()].find((p) => p.win === win);
   function release(win) {
+    created.delete(win);
     automatic.delete(win);
     for (const [id, c] of calls)
       if (c.win === win) {
@@ -29,15 +34,18 @@ function createOfficeBridge() {
         c.resolve({ error: "DOCUMENT_GONE" });
       }
   }
-  function invoke(grant, name, args) {
+  function invoke(grant, name, args, fresh = false) {
     if (!grant || !ready.has(grant.win))
       return Promise.resolve({ error: "DOCUMENT_GONE" });
     const id = ++serial;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        calls.delete(id);
-        resolve({ error: "EDITOR_BUSY" });
-      }, 12000);
+      const timer = setTimeout(
+        () => {
+          calls.delete(id);
+          resolve({ error: "EDITOR_BUSY" });
+        },
+        fresh ? 45000 : 12000,
+      );
       calls.set(id, {
         win: grant.win,
         code: grant.code,
@@ -46,14 +54,76 @@ function createOfficeBridge() {
           resolve(result);
         },
       });
-      send(grant.win, { type: "call", code: grant.code, id, name, args });
+      send(grant.win, {
+        type: fresh ? "create" : "call",
+        code: grant.code,
+        id,
+        name,
+        args,
+      });
     });
   }
+  async function generate(peer, args) {
+    if (!(peer.auto ? trust.current?.edit : peer.edit))
+      return { error: "ACCESS_DENIED" };
+    if (
+      typeof args?.requestId !== "string" ||
+      !args.requestId ||
+      args.requestId.length > 256 ||
+      !Array.isArray(args.slides) ||
+      !args.slides.length ||
+      args.slides.length > 30 ||
+      args.documentId !== undefined
+    )
+      return { error: "INVALID_ARGUMENT" };
+    const signature = require("node:crypto")
+      .createHash("sha256")
+      .update(JSON.stringify(args))
+      .digest("hex");
+    const prior = peer.creations.get(args.requestId);
+    if (prior)
+      return prior.signature === signature
+        ? prior.result
+        : { error: "REQUEST_ID_REUSED" };
+    if (peer.creations.size >= 100) return { error: "LIMIT_EXCEEDED" };
+    const win = await createBlank();
+    if (!win || win.isDestroyed()) return { error: "WINDOW_CREATION_FAILED" };
+    const deadline = Date.now() + 8000;
+    while (
+      !ready.has(win) &&
+      !win.isDestroyed() &&
+      peers.has(peer.code) &&
+      Date.now() < deadline
+    )
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    if (!ready.has(win) || !peers.has(peer.code))
+      return { error: "EDITOR_NOT_READY" };
+    if (!peer.auto && !activeFor(win)) {
+      created.set(win, { win, code: randomUUID(), edit: true, owner: peer });
+      broadcast();
+    }
+    const grant = activeFor(win);
+    if (!grant || (peer.auto ? !grant.auto : grant.owner !== peer))
+      return { error: "WINDOWS_CHANGED" };
+    // This is the only place allowed to emit a create event, and win was
+    // allocated by this request. A caller-supplied target is never accepted.
+    const result = await invoke(
+      grant,
+      "office_create_presentation",
+      args,
+      true,
+    );
+    if (result.documentId) grant.documentId = result.documentId;
+    peer.creations.set(args.requestId, { signature, result });
+    return result;
+  }
   async function dispatch(peer, { name, args }) {
-    if (!peer.auto) return invoke(peer, name, args);
+    if (name === "office_create_presentation") return generate(peer, args);
+    const children = [...created.values()].filter((g) => g.owner === peer);
+    if (!peer.auto && !children.length) return invoke(peer, name, args);
     // A trusted host has one transport for the whole editor. Keep document
     // IDs and plans scoped to live renderer sessions, never a filename.
-    if (!automatic.size || windows.size !== ready.size) {
+    if (peer.auto && (!automatic.size || windows.size !== ready.size)) {
       const deadline = Date.now() + 4000;
       while (
         (!automatic.size || windows.size !== ready.size) &&
@@ -64,7 +134,7 @@ function createOfficeBridge() {
       if (!peers.has(peer.code) || windows.size !== ready.size)
         return { error: "EDITOR_NOT_READY" };
     }
-    const grants = [...automatic.values()];
+    const grants = peer.auto ? [...automatic.values()] : [peer, ...children];
     if (!grants.length) return { error: "EDITOR_NOT_READY" };
     if (
       name === "office_list_documents" ||
@@ -76,7 +146,7 @@ function createOfficeBridge() {
         grants.map(async (g) => {
           const data = await invoke(g, "office_list_documents", {});
           const doc = data.documents?.[0];
-          if (doc && automatic.get(g.win) === g) {
+          if (doc && activeFor(g.win) === g) {
             g.documentId = doc.documentId;
             return {
               ...doc,
@@ -119,7 +189,7 @@ function createOfficeBridge() {
         return { requiresSelection: true, documents };
       if (name === "office_connect_document") return candidate;
       const grant = grants.find((g) => g.documentId === candidate.documentId);
-      if (!grant || automatic.get(grant.win) !== grant)
+      if (!grant || activeFor(grant.win) !== grant)
         return { error: "DOCUMENT_GONE" };
       return invoke(grant, name, { ...args, documentId: candidate.documentId });
     }
@@ -129,7 +199,7 @@ function createOfficeBridge() {
       grant = grants.find(
         (g) => g.documentId && g.documentId === args?.documentId,
       );
-    if (!grant || automatic.get(grant.win) !== grant)
+    if (!grant || activeFor(grant.win) !== grant)
       return { error: args?.planId ? "PLAN_NOT_FOUND" : "DOCUMENT_GONE" };
     const result = await invoke(grant, name, args);
     if (result?.planId) {
@@ -210,6 +280,7 @@ function createOfficeBridge() {
     if (!peer || !peers.delete(peer.code)) return;
     clearTimeout(peer.timer);
     if (peer.win) release(peer.win);
+    for (const g of created.values()) if (g.owner === peer) release(g.win);
     peer.socket.destroy();
     broadcast();
   }
@@ -261,6 +332,7 @@ function createOfficeBridge() {
               key,
               auto: !!key && key === trust.current?.key,
               plans: new Map(),
+              creations: new Map(),
               expiresAt: Date.now() + timeout,
             };
             peers.set(code, peer);
@@ -349,12 +421,15 @@ function createOfficeBridge() {
     function detach() {
       ready.delete(win);
       const grant = active();
-      if (grant?.auto) release(win);
+      if (grant?.auto || grant?.owner) release(win);
       else revoke(grant);
     }
     listen("office-revoke", () => {
       const grant = active();
-      if (!grant?.auto) revoke(grant);
+      if (grant?.owner) {
+        release(win);
+        broadcast();
+      } else if (!grant?.auto) revoke(grant);
     });
     listen("office-reset", detach);
     listen("office-forget", () => {

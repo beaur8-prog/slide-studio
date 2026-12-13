@@ -111,6 +111,18 @@ test("Codex opt-in remembers the chosen permission, isolates documents and forge
     expect(next.documentId).toBeTruthy();
     expect(next.documentId).not.toBe(first.documentId);
     expect(next.current).toBe(true);
+    const newDeck = {
+      requestId: randomUUID(),
+      name: "자동 생성",
+      slides: Array.from({ length: 10 }, (_, i) => ({
+        title: "제목 " + i,
+        body: "본문",
+      })),
+    };
+    expect((await call("create_presentation", newDeck)).error).toBe(
+      "ACCESS_DENIED",
+    );
+    expect(app!.windows()).toHaveLength(1);
     await expect(page.locator(".office-mcp-panel")).toBeHidden();
     expect(
       (
@@ -184,16 +196,59 @@ test("Codex opt-in remembers the chosen permission, isolates documents and forge
     await allow(true, true);
     await stop();
     await boot();
+    const opened = app!.waitForEvent("window");
+    const drawing = call("create_presentation", newDeck);
+    const fresh = await opened;
+    await fresh
+      .getByRole("button", { name: "작성 중단" })
+      .click({ timeout: 8000 });
+    expect((await drawing).error).toBe("CANCELLED");
+    await expect(fresh.locator(".office-creating")).toBeHidden();
+    const canceledDoc = (await call("list_documents")).documents.find(
+      (d: any) => d.focused,
+    );
+    expect(canceledDoc.totalSlides).toBe(1);
+    await fresh.close();
+    const generatedWindow = app!.waitForEvent("window");
+    const full = await call("create_presentation", {
+      ...newDeck,
+      requestId: randomUUID(),
+    });
+    expect(full.totalSlides).toBe(10);
+    const generated = await generatedWindow;
+    expect(
+      (
+        await call("undo_change", {
+          documentId: full.documentId,
+          changeId: full.changeId,
+          requestId: randomUUID(),
+        })
+      ).applied,
+    ).toBe(true);
+    expect(
+      (await call("get_outline", { documentId: full.documentId })).totalSlides,
+    ).toBe(1);
+    await generated.close();
+    await page.bringToFront();
     const current = await call("inspect_slide", { includeImage: false });
     const job = await call("prepare_draft", {
       ...current.editContext,
-      slides: [{ title: "초안", body: "편집 승인 확인" }],
+      slides: [
+        { title: "초안", body: "편집 승인 확인" },
+        { title: "자동 진행", body: "2장" },
+        { title: "마무리", body: "3장" },
+      ],
     });
-    expect(job.state).toBe("ready");
+    expect(job.state).toBe("running");
+    const progress = () =>
+      call("get_job", { documentId: current.documentId, jobId: job.jobId });
+    await expect.poll(async () => (await progress()).state).toBe("ready");
+    const done = await progress();
+    expect(done.completed).toBe(3);
     const review = await call("control_job", {
       documentId: current.documentId,
       jobId: job.jobId,
-      version: job.version,
+      version: done.version,
       action: "review",
     });
     const request = {

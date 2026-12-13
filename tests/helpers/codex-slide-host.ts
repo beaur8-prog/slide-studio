@@ -76,7 +76,7 @@ export async function startCodexHost(profile: string, identity?: string) {
     });
     const status = await rpc("mcpServerStatus/list", {});
     const registered = status.data.find((s: any) => s.name === "slide_qa");
-    if (!registered || Object.keys(registered.tools).length !== 28)
+    if (!registered || Object.keys(registered.tools).length !== 29)
       throw Error("MCP tools unavailable in Codex");
     return {
       close,

@@ -30,7 +30,9 @@ const CHROME_THEMES = {
 };
 
 const editors = new Map();
-const officeBridge = require('./office-bridge.cjs').createOfficeBridge();
+const officeBridge = require('./office-bridge.cjs').createOfficeBridge(
+  () => createWindow({ layout: 'blank', forOffice: true }),
+);
 const incoming = new FileOpenRequests();
 let activeWindow;
 let sharedCopy;
@@ -763,7 +765,7 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
   }
 }
 
-async function createWindow({ id = randomUUID(), filename, key, layout = 'title', recover = false } = {}) {
+async function createWindow({ id = randomUUID(), filename, key, layout = 'title', recover = false, forOffice = false } = {}) {
   const mainWindow = new BrowserWindow({
     width: 1540,
     height: 1000,
@@ -797,6 +799,7 @@ async function createWindow({ id = randomUUID(), filename, key, layout = 'title'
   try {
     if (IS_DEV) await mainWindow.loadURL(DEV_URL);
     else await mainWindow.loadFile(INDEX_PATH);
+    if (forOffice) return mainWindow;
   } catch (error) {
     dialog.showErrorBox('Slide Studio could not start', IS_DEV
       ? 'Start the development server with npm run dev, then run npm run desktop.'

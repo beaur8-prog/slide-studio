@@ -112,7 +112,38 @@ const block = z.strictObject({
 });
 export type DraftBlock = z.infer<typeof block>;
 const job = { ...document, jobId: id };
+const artwork = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("text"),
+    ...bounds,
+    text,
+    fontSizePt,
+    color: color.optional(),
+    bold: z.boolean().optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("shape"),
+    ...bounds,
+    shape: z.enum(["rect", "ellipse", "roundRect", "triangle", "arrow"]),
+    fill: color,
+    stroke: color.optional(),
+  }),
+]);
+const newPage = z.union([
+  block.omit({ sourceOrdinal: true }).extend({ body: text.optional() }),
+  z.strictObject({
+    layout: z.literal("blank"),
+    background: color.optional(),
+    elements: z.array(artwork).min(1).max(100),
+  }),
+]);
 export const schemas = {
+  office_create_presentation: z.strictObject({
+    requestId: id,
+    name: text.min(1).max(150),
+    slides: z.array(newPage).min(1).max(30),
+  }),
   office_connect_document: z.strictObject({}),
   office_get_outline: z.strictObject({ ...range, ...page }),
   office_extract_markdown: z.strictObject({
@@ -195,6 +226,8 @@ export const schemas = {
 };
 export type Tool = keyof typeof schemas;
 export const descriptions: Record<Tool, string> = {
+  office_create_presentation:
+    "For a NEW Slide Studio presentation, call once with the WHOLE deck (1-30 slides), a name and a unique requestId (reuse on retry). Opens its own blank window, draws every slide without page approvals and leaves an editable unsaved deck. Requires an edit connection. Use title/body, two-column with right, table or chart, or layout=blank and positioned text/shapes in 960 x 540 pt. No changes to existing presentations.",
   office_connect_document:
     "Request a separate pairing code for an additional window only at user request. Do not grant yourself. Retry after the user approves.",
   office_get_outline:

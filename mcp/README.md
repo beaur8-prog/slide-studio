@@ -30,7 +30,7 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 
 ## Codex 자동 연결
 
-첫 요청에서 **이 PC의 Codex 기억**을 선택하고 코드와 권한을 확인한다. 선택한 권한은 지금 열려 있거나 나중에 여는 모든 Slide Studio 편집 문서에 적용된다. 재시작 후에는 다음 요청에서 자동으로 연결한다. 읽기 권한으로는 초안이나 변경안을 만들 수 없다. 편집 권한에도 실제 문서에 반영하려면 변경안별 승인이 필요하다.
+첫 요청에서 **이 PC의 Codex 기억**을 선택하고 코드와 권한을 확인한다. 선택한 권한은 지금 열려 있거나 나중에 여는 모든 Slide Studio 편집 문서에 적용된다. 재시작 후에는 다음 요청에서 자동으로 연결한다. 읽기 권한으로는 문서 작성이나 편집을 할 수 없다. 편집을 허용하면 새 창에서 처음부터 끝까지 자동으로 작성할 수 있다. 기존 문서 수정은 변경안별로 승인한다.
 
 - 문서 한 개는 자동 선택한다. 여러 개면 이름 또는 문서 ID를 우선하고, 생략하면 활성 창을 확인한다. Codex로 전환해 편집 창의 포커스가 풀린 경우 최근 5분 내 마지막으로 사용한 창을 참고한다. 이름이 중복되거나 근거가 부족하면 후보를 반환한다.
 - 자동 연결 해제는 이 앱 프로필에서 기억한 권한을 지우고 해당 키의 모든 연결을 끊는다. 권한을 바꾸려면 해제한 뒤 다시 요청한다.
@@ -44,16 +44,39 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 - 버튼이 있는데 연결되지 않으면 앱의 프로필과 서버의 `SLIDE_STUDIO_PROFILE`이 일치하는지 확인한다. 프로필 안의 `office-mcp.json`은 연결 비밀을 포함하므로 공유하지 않는다.
 - 승인 후 `office_get_context`와 `office_get_capabilities`에서 앱 버전 `appVersion`을 확인한다. Git에서 만든 Windows 패키지는 `buildRevision`으로 빌드에 사용한 커밋을 확인할 수 있다.
 
-## 1.3 서버의 빠른 작업
+## 새 프레젠테이션 자동 작성
 
-Slide Studio API 1.1의 23개 도구에 다음 5개를 더했다. 처음 호출할 때 `approval_required`가 오면 사용자에게 코드를 보여 주고, 승인 후 다시 조회한다. 새로운 서버 프로세스가 도구 28개를 읽어야 한다. 이전 대화에서 도구가 보이지 않으면 새 대화에서 `office_get_capabilities`의 `serverVersion`이 `1.3.0`인지 확인한다.
+“Slide Studio에서 15장짜리 발표자료를 새로 만들어 줘”라는 요청에는 `office_create_presentation`을 한 번 호출한다. 모든 장을 `slides` 배열로 보내면 앱에서 별도 빈 편집 창을 열고 순서대로 그린다. 새 문서에는 장별 승인, 다음 장 버튼, 최종 반영 승인이 필요 없다. 세션에 편집 권한이 없으면 먼저 연결을 요청한다.
+
+```json
+{
+  "requestId": "intro-2026-01",
+  "name": "분기 실적",
+  "slides": [
+    {"layout":"title","title":"분기 실적","body":"영업 부문"},
+    {"title":"판매량","chart":{"kind":"column","data":[{"label":"1분기","value":120},{"label":"2분기","value":180}]}},
+    {"layout":"blank","background":"#163855","elements":[
+      {"type":"text","text":"다음 분기 계획","xPt":64,"yPt":90,"widthPt":800,"heightPt":90,"fontSizePt":42,"color":"#FFFFFF","bold":true}
+    ]}
+  ]
+}
+```
+
+- 새 요청마다 `requestId`를 다르게 지정한다. 같은 연결에서 동일한 요청을 재시도할 때는 같은 값을 사용한다. 사용자 파일 경로나 기존 문서 ID는 받지 않는다.
+- 한 요청에 1~30장을 보낸다. `title`·`body`, 2단, 표, 차트 또는 960 × 540pt의 `blank` 레이아웃을 사용한다. `blank`에는 편집 가능한 텍스트와 도형을 최대 100개까지 위치와 함께 지정할 수 있다.
+- 작성 중에 **작성 중단**을 누르면 미완성 내용은 추가하지 않는다. 완료하면 첫 장부터 마지막 장까지 한 번에 편집기에 반영한다. 빈 표지는 남지 않는다. 파일 저장은 사용자가 진행한다. 완료 직후 실행 취소 한 번으로 새 문서를 초기 상태로 되돌릴 수 있다.
+- 기존 문서 뒤에 추가할 때는 `office_prepare_draft`에 장을 모아서 전달한다. 기본값 `live`는 마지막 장까지 자동 진행한다. `office_get_job`에서 `ready`를 확인한 뒤 `office_control_job`의 `review`로 전체 묶음을 한 번 검토한다. 사용자가 한 장씩 확인하고 싶다고 지정한 경우에만 `step`을 쓴다.
+
+## 1.4 서버의 빠른 작업
+
+새 문서 작성과 다음 빠른 작업을 포함해 도구 29개를 제공한다. `approval_required`가 오면 사용자에게 코드를 보여 주고 승인 후 다시 조회한다. 이전 대화에서 도구가 보이지 않으면 새 대화에서 `office_get_capabilities`의 `serverVersion`이 `1.4.0`인지 확인한다.
 
 | 사용자 요청 | 시작할 도구 | 확인할 내용 |
 |---|---|---|
 | “이 회사가 뭐 하는 회사야? 근거 페이지도 알려줘.” | `office_read_deck` | 전체 텍스트와 페이지 번호를 읽는다. `visualPages`는 그림이나 차트가 있는 장이다. 그림 속 숫자는 해당 장을 이미지로 확인한다. |
 | “지금 선택한 문구가 뭐야?” 또는 “7장을 보여줘.” | `office_inspect_slide` | 기본은 현재 장이다. `ordinal`을 주면 화면을 넘기지 않고 그 장을 확인한다. 글꼴과 위치가 포함된 선택 개체는 현재 장에서 최대 10개까지 반환한다. |
 | “잘리거나 겹치는 글자 있는지 봐줘.” | `office_review_deck` | 한 번에 최대 40장씩 점검한다. `findings`는 검토 후보이며 결함 판정은 이미지와 함께 한다. 자동으로 고치지 않는다. |
-| “이 뒤에 본문 두 장을 초안으로 보여줘.” | `office_prepare_draft` | 현재 장을 확인한 결과의 `editContext` 필드들을 최상위 인자로 전달하고 `slides`를 추가한다. 기본값은 한 장씩 확인하는 `step`이다. |
+| “이 뒤에 본문 두 장을 초안으로 보여줘.” | `office_prepare_draft` | 현재 장을 확인한 결과의 `editContext` 필드들을 최상위 인자로 전달하고 `slides`를 추가한다. 기본값은 연속 작성하는 `live`다. |
 | “이 제목을 ‘분기별 매출’로 바꿔줘.” | `office_edit_selection` | `editContext` 필드와 선택한 텍스트 상자 하나의 `shapeId`, `expectedText`, `replacement`를 보낸다. 사용자 검토를 요청한다. |
 
 - 한 문서만 연결했다면 읽기 도구에 문서 ID를 생략할 수 있다. 여러 문서에서 `nameHint`나 `documentId`를 사용한다. `requiresSelection`이 참이면 사용자 의도와 후보를 확인한 뒤 ID를 명시한다.

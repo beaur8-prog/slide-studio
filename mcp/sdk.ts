@@ -19,7 +19,7 @@ export class SlideDraft {
       viewId: string;
       baseRevision: number;
     },
-    mode: "step" | "live" | "background" = "step",
+    mode: "step" | "live" | "background" = "live",
   ) {
     if (!this.blocks.length) throw Error("EMPTY_DRAFT");
     return call("office_start_job", {

@@ -6216,7 +6216,8 @@ export default function App() {
           </aside>
         </main>
         <footer className="statusbar">
-          {window.desktop?.office && <Suspense fallback={null}><OfficePanel key={officeEpoch} bridge={window.desktop.office}
+          {ready && window.desktop?.office && <Suspense fallback={null}><OfficePanel key={officeEpoch} bridge={window.desktop.office}
+            pristineWindow={officeEpoch === 0 && window.desktop.initialLayout === "blank" && !window.desktop.recovering}
             disabled={!!(busy || modal || presenting || pendingInk || printRendering)}
             read={() => ({
               deck: history.present, display: deck, previous: history.past.at(-1), activeId, selected,

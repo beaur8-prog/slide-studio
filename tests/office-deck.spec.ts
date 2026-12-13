@@ -362,7 +362,7 @@ test("host SDK pagination and direct API preserve matching editable PPTX text", 
     const job = await new SlideDraft()
       .add(content)
       .add({ ...content, sourceOrdinal: 1 })
-      .preview(call, { documentId, viewId, targetId, baseRevision });
+      .preview(call, { documentId, viewId, targetId, baseRevision }, "step");
     const ref = { documentId, jobId: job.jobId };
     const ready = await call("office_control_job", {
       ...ref,

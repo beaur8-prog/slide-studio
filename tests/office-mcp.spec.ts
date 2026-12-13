@@ -81,7 +81,7 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       alternate = await startCodexHost(profile);
     } else {
       await client.connect(transport);
-      expect((await client.listTools()).tools).toHaveLength(28);
+      expect((await client.listTools()).tools).toHaveLength(29);
     }
     const first = await app.firstWindow();
     await expect(first.locator(".save-indicator")).toHaveText("저장됨", {
@@ -339,6 +339,7 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     await page.screenshot({ path: info.outputPath("editor.png") });
     const ctxForDraft = await call("inspect_slide", { includeImage: false });
     const start = await call("prepare_draft", {
+      mode: "step",
       ...ctxForDraft.editContext,
       slides: [
         { title: "첫 장", body: "내용" },
@@ -396,6 +397,117 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     expect((await call("get_outline", { documentId })).totalSlides).toBe(
       initial.totalSlides,
     );
+    const deckRequest = {
+      requestId: randomUUID(),
+      name: "연속 작성 검증",
+      slides: Array.from({ length: 15 }, (_, i) =>
+        i === 1
+          ? {
+              layout: "blank",
+              background: "#10A588",
+              elements: [
+                {
+                  type: "shape",
+                  shape: "ellipse",
+                  fill: "#FFFFFF",
+                  xPt: 100,
+                  yPt: 100,
+                  widthPt: 120,
+                  heightPt: 120,
+                },
+                {
+                  type: "text",
+                  text: "그림 2",
+                  xPt: 300,
+                  yPt: 100,
+                  widthPt: 200,
+                  heightPt: 80,
+                  fontSizePt: 30,
+                },
+              ],
+            }
+          : {
+              title: "테스트 " + (i + 1),
+              body: "자동 작성 확인",
+              layout: i === 0 ? "title" : "content",
+            },
+      ),
+    };
+    const beforeNew = await call("read_deck", { documentId });
+    const openWindow = app.waitForEvent("window", { timeout: 12000 });
+    const drawing = call("create_presentation", deckRequest);
+    const generated = await openWindow;
+    await expect(generated.locator(".office-creating")).toBeVisible({
+      timeout: 8000,
+    });
+    await generated.screenshot({ path: info.outputPath("drawing.png") });
+    const newPresentation = await drawing;
+    expect(newPresentation).toMatchObject({
+      totalSlides: 15,
+      applied: true,
+      fileSaved: false,
+    });
+    expect(newPresentation.documentId).not.toBe(documentId);
+    await expect(generated.locator(".office-creating")).toBeHidden();
+    await expect(generated.locator(".office-mcp-panel")).toBeHidden();
+    await expect(generated.getByTestId("slide-canvas")).toContainText(
+      "테스트 1",
+    );
+    const newDoc = { documentId: newPresentation.documentId };
+    expect((await call("read_deck", newDoc)).markdown).toContain("테스트 15");
+    expect(
+      (
+        await call("inspect_slide", {
+          ...newDoc,
+          ordinal: 2,
+          includeImage: false,
+        })
+      ).markdown,
+    ).toContain("그림 2");
+    expect((await call("read_deck", { documentId })).markdown).toBe(
+      beforeNew.markdown,
+    );
+    expect(await call("create_presentation", deckRequest)).toEqual(
+      newPresentation,
+    );
+    await call(
+      "create_presentation",
+      { ...deckRequest, name: "다른 문서" },
+      "REQUEST_ID_REUSED",
+    );
+    expect(app.windows()).toHaveLength(3);
+    await generated.screenshot({ path: info.outputPath("complete.png") });
+    const saveNew = info.outputPath("generated.pptx");
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+    }, saveNew);
+    await generated.keyboard.press("Control+s");
+    await expect
+      .poll(
+        () =>
+          fs.stat(saveNew).then(
+            (f) => f.size,
+            () => 0,
+          ),
+        { timeout: 15000 },
+      )
+      .toBeGreaterThan(100);
+    await expect(generated.locator(".save-indicator")).toHaveText("저장됨");
+    const { default: JSZip } = await import("jszip");
+    const zip = await JSZip.loadAsync(await fs.readFile(saveNew));
+    expect(
+      Object.keys(zip.files).filter((k) =>
+        /^ppt\/slides\/slide\d+\.xml$/.test(k),
+      ),
+    ).toHaveLength(15);
+    expect(await zip.file("ppt/slides/slide2.xml")!.async("string")).toContain(
+      "그림 2",
+    );
+    expect(await zip.file("ppt/slides/slide15.xml")!.async("string")).toContain(
+      "테스트 15",
+    );
+    await generated.close();
+    await page.bringToFront();
     const extra = await call("connect_document");
     expect(extra.status).toBe("approval_required");
     await first

@@ -12,6 +12,7 @@ import type { Deck } from "../types";
 import "./office.css";
 import SlidePreview from "../SlidePreview";
 import type { Preview } from "./draft";
+import type { CreationFrame } from "./create";
 
 type Connection = {
   type: "state";
@@ -27,7 +28,13 @@ export type OfficeBridge = {
       event:
         | Connection
         | { type: "trustError" }
-        | { type: "call"; name: Tool; code: string; id: number; args: unknown },
+        | {
+            type: "call" | "create";
+            name: Tool;
+            code: string;
+            id: number;
+            args: unknown;
+          },
     ) => void,
   ) => () => void;
   grant: (code: string, edit: boolean, remember: boolean) => void;
@@ -42,6 +49,7 @@ type Props = {
   commit: (base: Deck, next: Deck) => void;
   undo: () => void;
   disabled: boolean;
+  pristineWindow: boolean;
 };
 
 function details(e: Review["hunks"][number]["changes"][number]["after"]) {
@@ -74,6 +82,7 @@ export default function OfficePanel(props: Props) {
     pending: [],
   });
   const [open, setOpen] = useState(false);
+  const [frame, setFrame] = useState<CreationFrame>();
   const [notice, setNotice] = useState("");
   const [remember, setRemember] = useState<string>();
   const [trustError, setTrustError] = useState(false);
@@ -207,9 +216,23 @@ export default function OfficePanel(props: Props) {
         setState(event);
       } else if (code && event.code === code && session.current) {
         const api = session.current;
-        void api.request(event.name, event.args).then((result) => {
-          if (session.current === api)
-            bridge.reply(event.code, event.id, result);
+        const creating = event.type === "create";
+        const work = creating
+          ? host.current.pristineWindow
+            ? api.create(event.args, setFrame)
+            : Promise.resolve<Answer>({ error: "FRESH_WINDOW_REQUIRED" })
+          : api.request(event.name, event.args);
+        void work.then((result) => {
+          if (session.current !== api) return;
+          if (creating && result.error) {
+            setNotice(
+              result.error === "CANCELLED"
+                ? "작성을 중단했습니다. 빈 문서는 그대로입니다."
+                : "새 문서를 완성하지 못했습니다. (" + result.error + ")",
+            );
+            setOpen(true);
+          }
+          bridge.reply(event.code, event.id, result);
         });
       }
     });
@@ -234,6 +257,39 @@ export default function OfficePanel(props: Props) {
             : "";
   return (
     <>
+      {frame &&
+        createPortal(
+          <section
+            role="dialog"
+            aria-label="새 프레젠테이션 작성 중"
+            className="office-creating"
+          >
+            <div className="office-creating-header">
+              <strong>{frame.name}</strong>
+              <span role="status">
+                작성 중 · {frame.index} / {frame.total}
+              </span>
+              <button onClick={() => session.current?.cancelCreation()}>
+                작성 중단
+              </button>
+            </div>
+            <progress value={frame.index} max={frame.total} />
+            <SlidePreview
+              slide={frame.slide}
+              width={frame.width}
+              height={frame.height}
+              size={Math.max(
+                240,
+                Math.min(
+                  window.innerWidth - 100,
+                  ((window.innerHeight - 215) * frame.width) / frame.height,
+                ),
+              )}
+              active
+            />
+          </section>,
+          document.body,
+        )}
       <button
         className={
           "office-mcp-trigger" +
@@ -302,8 +358,9 @@ export default function OfficePanel(props: Props) {
                   {state.remembered === "edit" ? "편집" : "읽기"}
                 </strong>
                 <div>
-                  모든 Slide Studio 문서에 적용됩니다. 변경할 때마다 승인이
-                  필요합니다.
+                  {state.remembered === "edit"
+                    ? "새 창에서는 자동으로 작성합니다. 기존 문서 수정은 승인 후 반영합니다."
+                    : "모든 Slide Studio 문서에 읽기 권한이 적용됩니다."}
                 </div>
                 <button onClick={() => bridge.forget()}>자동 연결 해제</button>
               </div>
@@ -367,7 +424,8 @@ export default function OfficePanel(props: Props) {
                 {waiting && (
                   <p className="office-mcp-hint">
                     슬라이드 내용과 이미지를 읽습니다. 숨긴 장·개체와 발표자
-                    노트는 제외합니다. 문서 변경은 매번 승인해야 합니다.
+                    노트는 제외합니다. 편집을 허용하면 새 문서는 자동으로
+                    작성하고 기존 문서 수정은 승인 후 반영합니다.
                   </p>
                 )}
               </>
@@ -428,7 +486,7 @@ export default function OfficePanel(props: Props) {
                             {preview.state === "paused" && (
                               <>
                                 <button onClick={() => control("resume")}>
-                                  계속
+                                  끝까지 자동 작성
                                 </button>
                                 <button onClick={() => control("step")}>
                                   한 장 더

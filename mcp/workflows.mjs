@@ -47,7 +47,7 @@ export const help = {
   office_review_deck:
     "Check visible slides for likely text clipping, overlaps, off-slide shapes and repeated headings. Returns cited page numbers and a writing/style sample. Follow continueWith until null. Inspect warnings visually before proposing edits.",
   office_prepare_draft:
-    "Preview 1-30 new editable slides after the current slide. Supply editContext from inspect_slide and slides. Defaults to step. Does not change the document. Use get_job/control_job, then seek human approval before commit.",
+    "Only for additions to the current presentation. Preview all slides continuously by default. Supply editContext from inspect_slide and slides. Use get_job/control_job then seek one approval for the entire batch. For NEW files use office_create_presentation.",
   office_edit_selection:
     "For '이 문구를 바꿔 줘', propose replacing all text of the single selected text box. Use editContext, selected shapeId and exact expectedText from inspect_slide. Never commits. Wait for approval in Slide Studio.",
 };
@@ -83,7 +83,8 @@ async function choose(call, args) {
   const focused = matches.filter((d) => d.focused);
   if (matches.length === 1) return matches[0];
   if (!args.nameHint && focused.length === 1) return focused[0];
-  if(!args.nameHint&&!focused.length&&matches[0].recentEditor)return matches[0];
+  if (!args.nameHint && !focused.length && matches[0].recentEditor)
+    return matches[0];
   return {
     status: "choose_document",
     requiresSelection: true,
@@ -339,7 +340,7 @@ export async function runWorkflow(call, name, args) {
     const result = await call("office_start_job", {
       ...target,
       slides: args.slides,
-      mode: args.mode ?? "step",
+      mode: args.mode ?? "live",
     });
     if (result.error) return result;
     return {

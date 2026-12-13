@@ -93,10 +93,7 @@ test("Codex creates privately without pairing an existing editor", async ({}, in
       await expect(progress).toContainText("1 / 6");
       expect(
         await created.evaluate(
-          (win) =>
-            win.isVisible() &&
-            !win.isMinimized() &&
-            (win.isFocused() || win.isAlwaysOnTop()),
+          (win) => win.isVisible() && !win.isMinimized() && win.isAlwaysOnTop(),
         ),
       ).toBe(true);
       expect(await source.evaluate((win) => win.isMinimized())).toBe(true);
@@ -110,8 +107,8 @@ test("Codex creates privately without pairing an existing editor", async ({}, in
         undefined,
         { timeout: 4000 },
       );
-      expect(await created.evaluate((win) => win.isAlwaysOnTop())).toBe(false);
-      // A deliberate switch during generation must survive the next slides.
+      expect(await created.evaluate((win) => win.isAlwaysOnTop())).toBe(true);
+      // Another window can take keyboard focus while the preview remains on top.
       await source.evaluate((win) => {
         win.restore();
         win.show();
@@ -120,7 +117,17 @@ test("Codex creates privately without pairing an existing editor", async ({}, in
       await expect
         .poll(() => source.evaluate((win) => win.isFocused()))
         .toBe(true);
+      await editor.waitForFunction(
+        () =>
+          document.querySelector<HTMLProgressElement>(
+            ".office-creating progress",
+          )?.value === 6,
+        undefined,
+        { timeout: 4000 },
+      );
+      expect(await created.evaluate((win) => win.isAlwaysOnTop())).toBe(true);
       const made = await drawing;
+      expect(await created.evaluate((win) => win.isAlwaysOnTop())).toBe(false);
       expect(await source.evaluate((win) => win.isFocused())).toBe(true);
       expect(made).toMatchObject({
         totalSlides: 6,

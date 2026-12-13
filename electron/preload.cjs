@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     forget: () => ipcRenderer.send('slide-studio:office-forget'),
     reset: () => ipcRenderer.send('slide-studio:office-reset'),
     revoke: () => ipcRenderer.send('slide-studio:office-revoke'),
+    drawing: (code,phase) => ipcRenderer.send('slide-studio:office-drawing',code,phase),
     reply: (code,id,result) => ipcRenderer.send('slide-studio:office-reply',code,id,result),
   }),
   windowSessionId: (process.argv || []).find(arg => arg.startsWith('--slide-studio-window-session='))?.split('=')[1],

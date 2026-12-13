@@ -41,6 +41,7 @@ export type OfficeBridge = {
   forget: () => void;
   reset: () => void;
   revoke: () => void;
+  drawing: (code: string, phase: "page" | "live" | "done" | "single") => void;
   reply: (code: string, id: number, result: Answer) => void;
 };
 type Props = {
@@ -83,6 +84,9 @@ export default function OfficePanel(props: Props) {
   });
   const [open, setOpen] = useState(false);
   const [frame, setFrame] = useState<CreationFrame>();
+  useLayoutEffect(() => {
+    if (frame && state.active) bridge.drawing(state.active, "page");
+  }, [bridge, frame, state.active]);
   const [notice, setNotice] = useState("");
   const [remember, setRemember] = useState<string>();
   const [trustError, setTrustError] = useState(false);
@@ -173,6 +177,18 @@ export default function OfficePanel(props: Props) {
                     lastFocus: lastFocus.current,
                   }),
                   preview: (value) => {
+                    if (code) {
+                      const phase = !value?.follow
+                        ? "done"
+                        : value.state === "running"
+                          ? "live"
+                          : value.slides.length === 1 &&
+                              (value.state === "ready" ||
+                                value.state === "paused")
+                            ? "single"
+                            : "done";
+                      bridge.drawing(code, phase);
+                    }
                     setPreview(value);
                     if (value?.follow) {
                       setOpen(true);

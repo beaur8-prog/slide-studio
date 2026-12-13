@@ -204,6 +204,10 @@ test("Codex opt-in remembers the chosen permission, isolates documents and forge
       .click({ timeout: 8000 });
     expect((await drawing).error).toBe("CANCELLED");
     await expect(fresh.locator(".office-creating")).toBeHidden();
+    const cancelledWindow = await app!.browserWindow(fresh);
+    expect(await cancelledWindow.evaluate((win) => win.isAlwaysOnTop())).toBe(
+      false,
+    );
     const canceledDoc = (await call("list_documents")).documents.find(
       (d: any) => d.focused,
     );
@@ -247,7 +251,9 @@ test("Codex opt-in remembers the chosen permission, isolates documents and forge
     expect(job.state).toBe("running");
     await expect
       .poll(() =>
-        targetWindow.evaluate((win) => win.isVisible() && !win.isMinimized()),
+        targetWindow.evaluate(
+          (win) => win.isVisible() && !win.isMinimized() && win.isAlwaysOnTop(),
+        ),
       )
       .toBe(true);
     const progress = () =>
@@ -255,6 +261,9 @@ test("Codex opt-in remembers the chosen permission, isolates documents and forge
     await expect.poll(async () => (await progress()).state).toBe("ready");
     const done = await progress();
     expect(done.completed).toBe(3);
+    await expect
+      .poll(() => targetWindow.evaluate((win) => win.isAlwaysOnTop()))
+      .toBe(false);
     const review = await call("control_job", {
       documentId: current.documentId,
       jobId: job.jobId,

@@ -5,25 +5,34 @@ const net = require("node:net");
 const { randomUUID, randomBytes } = require("node:crypto");
 
 const { verifyIdentity, trustStore } = require("./office-trust.cjs");
-// Raise only once at the start of visible authoring. Windows may decline
-// keyboard focus for a request from a background process. Briefly lift the
-// editor above the host in that case, without pinning it over other work.
+// Focus and Z order are independent on Windows. Keep the drawing window
+// above other apps for the entire preview, even if the host takes focus.
+const drawing = new Map();
+function finishDrawing(win) {
+  const entry = drawing.get(win);
+  if (!entry) return;
+  drawing.delete(win);
+  clearTimeout(entry.timer);
+  if (!win.isDestroyed() && !entry.wasPinned) win.setAlwaysOnTop(false);
+}
 function showAuthoringWindow(win) {
   if (win.isDestroyed() || !win.isEnabled()) return;
+  if (drawing.has(win)) {
+    // Don't take keyboard focus back on every page.
+    if (!win.isMinimized()) win.moveTop();
+    return;
+  }
+  const wasPinned = win.isAlwaysOnTop();
+  // Safety net for a hung renderer. Normal completion releases immediately.
+  drawing.set(win, {
+    wasPinned,
+    timer: setTimeout(() => finishDrawing(win), 45000),
+  });
   if (win.isMinimized()) win.restore();
+  if (!wasPinned) win.setAlwaysOnTop(true, "screen-saver");
   win.show();
   win.moveTop();
   win.focus();
-  if (process.platform !== "win32" || win.isFocused() || win.isAlwaysOnTop())
-    return;
-  win.setAlwaysOnTop(true);
-  const release = () => {
-    clearTimeout(timer);
-    win.removeListener("blur", release);
-    if (!win.isDestroyed()) win.setAlwaysOnTop(false);
-  };
-  const timer = setTimeout(release, 650);
-  win.once("blur", release);
 }
 
 // Ordinary pairing is window-scoped. A remembered client must prove key
@@ -47,6 +56,7 @@ function createOfficeBridge(createBlank) {
     automatic.get(win) ??
     [...peers.values()].find((p) => p.win === win);
   function release(win) {
+    finishDrawing(win);
     created.delete(win);
     automatic.delete(win);
     for (const [id, c] of calls)
@@ -72,12 +82,6 @@ function createOfficeBridge(createBlank) {
         code: grant.code,
         resolve: (result) => {
           clearTimeout(timer);
-          if (
-            name === "office_start_job" &&
-            args.mode !== "background" &&
-            result?.jobId
-          )
-            showAuthoringWindow(grant.win);
           resolve(result);
         },
       });
@@ -140,7 +144,7 @@ function createOfficeBridge(createBlank) {
       "office_create_presentation",
       args,
       true,
-    );
+    ).finally(() => finishDrawing(win));
     if (result.documentId) grant.documentId = result.documentId;
     peer.creations.set(args.requestId, { signature, result });
     return result;
@@ -440,6 +444,17 @@ function createOfficeBridge(createBlank) {
       ready.add(win);
       broadcast();
     });
+    listen("office-drawing", (code, phase) => {
+      const grant = active();
+      if (!grant?.edit || grant.code !== code || !ready.has(win)) return;
+      if (phase === "page" && drawing.has(win)) showAuthoringWindow(win);
+      if (phase === "live") showAuthoringWindow(win);
+      if (phase === "done") finishDrawing(win);
+      if (phase === "single") {
+        showAuthoringWindow(win);
+        finishDrawing(win);
+      }
+    });
     listen("office-grant", (code, edit, remember) => {
       const peer = peers.get(code);
       if (
@@ -476,6 +491,7 @@ function createOfficeBridge(createBlank) {
       broadcast();
     });
     function detach() {
+      finishDrawing(win);
       ready.delete(win);
       const grant = active();
       if (grant?.auto || grant?.owner) release(win);

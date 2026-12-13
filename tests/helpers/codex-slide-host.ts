@@ -11,7 +11,8 @@ export async function startCodexHost(profile: string) {
     path.join(home, "config.toml"),
     [
       "[mcp_servers.slide_qa]",
-      "command = " + JSON.stringify(process.execPath),
+      "command = " +
+        JSON.stringify(process.env.SLIDE_TEST_NODE || process.execPath),
       "args = [" +
         JSON.stringify(
           process.env.SLIDE_TEST_SERVER || path.resolve("mcp/server.mjs"),
@@ -70,7 +71,7 @@ export async function startCodexHost(profile: string) {
     });
     const status = await rpc("mcpServerStatus/list", {});
     const registered = status.data.find((s: any) => s.name === "slide_qa");
-    if (!registered || Object.keys(registered.tools).length !== 23)
+    if (!registered || Object.keys(registered.tools).length !== 28)
       throw Error("MCP tools unavailable in Codex");
     return {
       close,

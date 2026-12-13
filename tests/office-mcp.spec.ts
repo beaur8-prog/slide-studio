@@ -81,7 +81,7 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       alternate = await startCodexHost(profile);
     } else {
       await client.connect(transport);
-      expect((await client.listTools()).tools).toHaveLength(23);
+      expect((await client.listTools()).tools).toHaveLength(28);
     }
     const first = await app.firstWindow();
     await expect(first.locator(".save-indicator")).toHaveText("저장됨", {
@@ -94,7 +94,13 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       timeout: 20000,
     });
     const pair = async (edit = true) => {
-      const challenge = await call("get_context");
+      const challenge = await call("read_deck");
+      expect((await call("get_context")).pairingCode).toEqual(
+        challenge.pairingCode,
+      );
+      expect((await call("inspect_slide")).pairingCode).toEqual(
+        challenge.pairingCode,
+      );
       expect(challenge.status).toBe("approval_required");
       expect(challenge.pairingCode).toMatch(/^[A-F0-9]{10}$/);
       expect(challenge.documentId).toBeUndefined();
@@ -228,6 +234,45 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     expect((await call("get_context")).selectedShapeIds).toEqual([
       text.shapeId,
     ]);
+    const inspected = await call("inspect_slide");
+    expect(inspected.selected).toMatchObject([
+      { text: title, shapeId: text.shapeId },
+    ]);
+    expect(inspected.width).toBe(900);
+    const edit = {
+      ...inspected.editContext,
+      shapeId: text.shapeId,
+      expectedText: title,
+      replacement: "분기별 매출",
+    };
+    await call(
+      "edit_selection",
+      { ...edit, shapeId: "other" },
+      "SELECTION_MISMATCH",
+    );
+    await call(
+      "edit_selection",
+      { ...edit, expectedText: "오래된 제목" },
+      "TEXT_MISMATCH",
+    );
+    const proposal = await call("edit_selection", edit);
+    expect((await call("read_deck")).markdown).toContain(title);
+    const request = {
+      planId: proposal.planId,
+      hunkIds: [proposal.hunks[0].hunkId],
+      requestId: randomUUID(),
+    };
+    await call("commit_plan", request, "REVIEW_REQUIRED");
+    await page.getByText("변경 승인", { exact: true }).click();
+    const change = await call("commit_plan", request);
+    expect((await call("read_deck")).markdown).toContain("분기별 매출");
+    await call("edit_selection", edit, "REVISION_CONFLICT");
+    await call("undo_change", {
+      documentId,
+      changeId: change.changeId,
+      requestId: randomUUID(),
+    });
+    expect((await call("read_deck")).markdown).toContain(title);
     const format = {
       op: "slides.formatRuns",
       slideId,
@@ -261,7 +306,16 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       shapeIds,
       axis: "vertical",
     };
+    await select(text.shapeId);
+    const originalSelection = await call("inspect_slide", {
+      includeImage: false,
+    });
     await select(shapeIds[1]);
+    await call(
+      "edit_selection",
+      { ...edit, ...originalSelection.editContext },
+      "VIEW_STALE",
+    );
     await page.keyboard.press("ArrowDown");
     const moved = await read();
     expect(moved[2].yPt).toBeGreaterThan(200);
@@ -283,15 +337,16 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     expect(await read()).toEqual(moved);
     await expect(first.getByTestId("slide-canvas")).not.toContainText(title);
     await page.screenshot({ path: info.outputPath("editor.png") });
-    const start = await call("start_job", {
-      ...(await bind()),
+    const ctxForDraft = await call("inspect_slide", { includeImage: false });
+    const start = await call("prepare_draft", {
+      ...ctxForDraft.editContext,
       slides: [
         { title: "첫 장", body: "내용" },
         { title: "다음 장", body: "검토" },
       ],
-      mode: "step",
     });
     expect(start.state).toBe("paused");
+    expect(start.applied).toBe(false);
     const job = { documentId, jobId: start.jobId };
     await expect(page.locator(".office-draft")).toContainText("첫 장");
     await page.getByText("한 장 더", { exact: true }).click();
@@ -351,6 +406,7 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     await expect(first.locator(".office-mcp-trigger")).toContainText(
       "읽기 연결",
     );
+    expect((await call("list_documents")).documents).toHaveLength(2);
     const other = await call("connect_document");
     expect(other.documentId).not.toBe(documentId);
     if (other.name === initial.name)
@@ -358,6 +414,19 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
         (await call("get_context", { nameHint: other.name })).requiresSelection,
       ).toBe(true);
     expect((await call("list_documents")).documents).toHaveLength(2);
+    expect((await call("get_capabilities")).requiresSelection).toBe(true);
+    expect(
+      (await call("read_deck", { nameHint: "missing-filename" }))
+        .requiresSelection,
+    ).toBe(true);
+    if (other.name === initial.name)
+      expect(
+        (await call("read_deck", { nameHint: other.name })).requiresSelection,
+      ).toBe(true);
+    expect(
+      (await call("read_deck", { documentId: other.documentId })).markdown,
+    ).not.toContain(title);
+    expect((await call("read_deck", { documentId })).markdown).toContain(title);
     expect((await call("get_context", { documentId })).documentId).toBe(
       documentId,
     );
@@ -418,6 +487,12 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       ...scope,
       role: "reference",
     });
+    const readOnly = await call("inspect_slide", { includeImage: false });
+    await call(
+      "prepare_draft",
+      { ...readOnly.editContext, slides: [{ title: "미승인", body: "제외" }] },
+      "ACCESS_DENIED",
+    );
     const saved = await call("read_document", {
       documentId: scope.documentId,
       viewId: scope.viewId,
@@ -487,6 +562,38 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
           expect(++pages).toBeLessThan(1000);
         } while (offset !== null);
         expect(md.match(/^## \d+\. /gm)?.length).toBe(outline.visibleInRange);
+        const readStart = Date.now();
+        const compact = await call("read_deck");
+        console.log(
+          "read_deck ms",
+          Date.now() - readStart,
+          "visual pages",
+          compact.visualPages.length,
+        );
+        expect(compact.completedOnPage).toBe(outline.visibleInRange);
+        expect(
+          (await call("read_deck", { nameHint: ctx.name, from: 1, to: 1 }))
+            .visibleInRange,
+        ).toBe(1);
+        expect(compact.continueWith).toBeNull();
+        expect(compact.markdown).toEqual(md);
+        const t = Date.now();
+        const review = await call("review_deck");
+        expect(review.checked).toBe(outline.visibleInRange);
+        expect(review.style.fonts).toBeDefined();
+        const last = await call("inspect_slide", {
+          ordinal: outline.slides.at(-1).ordinal,
+          width: 480,
+        });
+        expect(last.current).toBe(false);
+        expect(last.editContext).toBeUndefined();
+        expect(last.width).toBe(480);
+        console.log(
+          "review and inspect last slide ms",
+          Date.now() - t,
+          "warnings on slides",
+          review.findings.length,
+        );
         console.log(
           "sample",
           n,
@@ -498,7 +605,7 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
           md.length,
           "pages",
           pages,
-          "ms",
+          "combined ms",
           Date.now() - started,
         );
         const end = outline.slides.at(-1).ordinal;

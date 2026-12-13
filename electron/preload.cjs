@@ -11,7 +11,9 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
       ipcRenderer.send('slide-studio:office-state');
       return () => ipcRenderer.removeListener('slide-studio:office', listener);
     },
-    grant: (code, edit) => ipcRenderer.send('slide-studio:office-grant',code,edit),
+    grant: (code, edit, remember) => ipcRenderer.send('slide-studio:office-grant',code,edit,remember),
+    forget: () => ipcRenderer.send('slide-studio:office-forget'),
+    reset: () => ipcRenderer.send('slide-studio:office-reset'),
     revoke: () => ipcRenderer.send('slide-studio:office-revoke'),
     reply: (code,id,result) => ipcRenderer.send('slide-studio:office-reply',code,id,result),
   }),

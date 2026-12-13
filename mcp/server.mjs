@@ -15,7 +15,8 @@ import {
 import { workflows, help, runWorkflow } from "./workflows.mjs";
 const schemas = { ...workflows, ...editorSchemas };
 const descriptions = { ...help, ...editorHelp };
-const version = "1.2.0";
+import { identify } from "./identity.mjs";
+const version = "1.3.0";
 
 const profile =
   process.env.SLIDE_STUDIO_PROFILE ||
@@ -72,7 +73,12 @@ async function connect() {
   const socket = net.createConnection(info.pipe);
   socket.setEncoding("utf8");
   socket.on("error", () => socket.destroy());
-  socket.write(JSON.stringify({ secret: info.secret }) + "\n");
+  try {
+    await identify(socket, info);
+  } catch (e) {
+    socket.destroy();
+    throw e;
+  }
   const channel = { socket, plans: new Set() };
   channels.add(channel);
   socket.once("close", () => channels.delete(channel));
@@ -81,6 +87,8 @@ async function connect() {
 async function call(name, args) {
   const live = [...channels].filter((c) => !c.socket.destroyed);
   let channel;
+  const automatic = live.find((c) => c.automatic);
+  if (automatic) return exchange(automatic, name, args);
   if (name === "office_connect_document") {
     channel =
       live.find((c) => c.awaitingAdditional) ?? live.find((c) => !c.documentId);
@@ -150,7 +158,7 @@ async function call(name, args) {
   return exchange(channel, name, args);
 }
 async function exchange(channel, name, args) {
-  const result = await send(channel.socket, name, args);
+  const result = await send(channel, name, args);
   const documentId = result.documents?.[0]?.documentId ?? result.documentId;
   if (documentId) channel.documentId = documentId;
   if (name === "office_connect_document" && documentId)
@@ -162,7 +170,9 @@ async function exchange(channel, name, args) {
   }
   return result;
 }
-async function send(socket, name, args) {
+async function send(channel, name, args) {
+  const { socket } = channel;
+  if (socket.destroyed) return { error: "DISCONNECTED" };
   const id = ++sequence;
   const line = JSON.stringify({ id, name, args }) + "\n";
   if (line.length > 500000) return { error: "LIMIT_EXCEEDED" };
@@ -187,7 +197,10 @@ async function send(socket, name, args) {
       if (buffer.includes("\n")) {
         try {
           const reply = JSON.parse(buffer);
-          if (reply.id === id) return done(reply.result);
+          if (reply.id === id) {
+            channel.automatic = reply.automatic === true;
+            return done(reply.result);
+          }
         } catch {}
         socket.destroy();
       }

@@ -4,7 +4,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 
 // Opt-in real host roundtrip. No user config, sign-in, model turn or writes to the project.
-export async function startCodexHost(profile: string) {
+export async function startCodexHost(profile: string, identity?: string) {
   const home = path.join(path.dirname(profile), "codex-home");
   await fs.mkdir(home, { recursive: true });
   await fs.writeFile(
@@ -18,7 +18,12 @@ export async function startCodexHost(profile: string) {
           process.env.SLIDE_TEST_SERVER || path.resolve("mcp/server.mjs"),
         ) +
         "]",
-      "env = { SLIDE_STUDIO_PROFILE = " + JSON.stringify(profile) + " }",
+      "env = { SLIDE_STUDIO_PROFILE = " +
+        JSON.stringify(profile) +
+        (identity
+          ? ", SLIDE_STUDIO_CODEX_KEY = " + JSON.stringify(identity)
+          : "") +
+        " }",
     ].join("\n"),
   );
   const child = spawn("codex", ["app-server"], {

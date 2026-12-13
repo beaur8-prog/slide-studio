@@ -1122,7 +1122,7 @@ export default function App() {
     setMenu(null);
   };
   const replaceDeck = (next: Deck, videos?: DeferredVideos) => {
-    window.desktop?.office?.revoke();
+    window.desktop?.office?.reset();
     setOfficeEpoch(value => value + 1);
     setIncludeHidden(false);
     setDeferredVideos(videos);

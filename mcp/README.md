@@ -23,10 +23,20 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 다른 MCP 호스트도 실행 파일을 `node.exe`, 첫 인자를 `mcp/server.mjs`의 절대 경로로 설정한다. 기본 앱 프로필은 `%APPDATA%\Slide Studio`다. 다른 프로필로 실행하는 시험에만 `SLIDE_STUDIO_PROFILE`을 앱의 `--user-data-dir`과 맞춘다.
 
 1. 호스트에 “Slide Studio에서 지금 보고 있는 장이 몇 번째야?”라고 요청한다. 연결 전 `office_get_context`, `office_list_documents`, `office_get_capabilities`는 `status` 값으로 `approval_required`와 일회용 코드를 돌려준다. 코드를 사용자에게 보여 주고 승인 후 같은 도구를 다시 호출한다.
-2. 새 요청이 오면 편집 창 왼쪽 아래에 연결 패널이 자동으로 열린다. 원하는 창에서 코드가 일치하면 **읽기 허용**이나 **편집 허용**을 선택한다. 패널을 닫았으면 왼쪽 아래의 **MCP 연결 요청** 버튼을 누른다. 코드의 유효 시간은 5분이며 연결이 끊기면 즉시 만료된다. 다른 창의 이름이나 경로는 호스트에 전달되지 않는다.
+2. 새 요청이 오면 편집 창 왼쪽 아래에 연결 패널이 자동으로 열린다. 원하는 창에서 코드가 일치하면 **읽기 허용**이나 **편집 허용**을 선택한다. 한 번만 허용하려면 **이 PC의 Codex 기억**을 선택하지 않는다. 패널을 닫았으면 왼쪽 아래의 **MCP 연결 요청** 버튼을 누른다. 코드의 유효 시간은 5분이며 연결이 끊기면 즉시 만료된다.
 3. 호스트에 조회를 계속하도록 요청한다. 편집 권한을 주었다면 빈 장에 “제목을 ‘분기별 실적’으로 넣어 줘”라고 요청한다. 앱에서 변경안을 확인하고 **변경 승인**을 누른다. 호스트가 대기 중이면 승인을 알린다. **변경 거절**로 취소할 수도 있다.
 4. 제목을 선택하고 “선택한 상자의 글자를 32pt로 바꿔 줘”라고 요청한다. 사용자가 승인한 뒤 호스트가 반영을 요청해야 편집기에 변경이 나타난다. 파일 저장은 앱에서 한다.
-5. **MCP → 연결 해제**로 권한을 회수한다. 연결이 끊기거나 문서를 교체하면 기존 핸들과 대기 중인 변경안이 만료된다.
+5. 일회성 권한은 **MCP → 연결 해제**로 회수한다. 자동 연결은 **MCP → 자동 연결 해제**로 해제한다. 문서를 교체하면 기존 대상과 대기 중인 변경안이 만료된다.
+
+## Codex 자동 연결
+
+첫 요청에서 **이 PC의 Codex 기억**을 선택하고 코드와 권한을 확인한다. 선택한 권한은 지금 열려 있거나 나중에 여는 모든 Slide Studio 편집 문서에 적용된다. 재시작 후에는 다음 요청에서 자동으로 연결한다. 읽기 권한으로는 초안이나 변경안을 만들 수 없다. 편집 권한에도 실제 문서에 반영하려면 변경안별 승인이 필요하다.
+
+- 문서 한 개는 자동 선택한다. 여러 개면 이름 또는 문서 ID를 우선하고, 생략하면 활성 창을 확인한다. Codex로 전환해 편집 창의 포커스가 풀린 경우 최근 5분 내 마지막으로 사용한 창을 참고한다. 이름이 중복되거나 근거가 부족하면 후보를 반환한다.
+- 자동 연결 해제는 이 앱 프로필에서 기억한 권한을 지우고 해당 키의 모든 연결을 끊는다. 권한을 바꾸려면 해제한 뒤 다시 요청한다.
+- Codex의 해당 MCP 서버 설정에서만 환경 변수 `SLIDE_STUDIO_CODEX_KEY`를 전용 개인 키 파일의 절대 경로로 지정한다. 예를 들어 사용자별 설치 폴더 아래 `codex-identity.pem`을 사용한다. 상위 디렉터리는 미리 준비한다. 키 파일은 첫 연결 시 서버가 생성한다. 경로 설정이 없거나 이전 버전의 편집기이면 일회성으로 연결한다.
+- 서버는 연결마다 새 난수에 서명한다. 앱은 공개 키와 권한만 프로필의 `office-trusted-client.json`에 기록한다. 신뢰 대상은 이 키를 가진 로컬 클라이언트다. 개인 키를 다른 호스트와 공유하거나 저장소에 넣지 않는다. 같은 Windows 계정으로 개인 키를 읽을 수 있는 다른 프로그램도 이 권한을 사용할 수 있다.
+- [자동 연결 시험](../tests/office-trust.spec.ts)은 임시 프로필로 일회성 승인, 읽기·편집 권한 유지, 창 전환, 다른 키의 접근 차단, 승인·실행 취소, 철회 후 재시작을 확인한다.
 
 ## 연결 문제 확인
 
@@ -34,9 +44,9 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 - 버튼이 있는데 연결되지 않으면 앱의 프로필과 서버의 `SLIDE_STUDIO_PROFILE`이 일치하는지 확인한다. 프로필 안의 `office-mcp.json`은 연결 비밀을 포함하므로 공유하지 않는다.
 - 승인 후 `office_get_context`와 `office_get_capabilities`에서 앱 버전 `appVersion`을 확인한다. Git에서 만든 Windows 패키지는 `buildRevision`으로 빌드에 사용한 커밋을 확인할 수 있다.
 
-## 1.2 서버의 빠른 작업
+## 1.3 서버의 빠른 작업
 
-Slide Studio API 1.1의 23개 도구에 다음 5개를 더했다. 처음 호출할 때 `approval_required`가 오면 사용자에게 코드를 보여 주고, 승인 후 다시 조회한다. 새로운 서버 프로세스가 도구 28개를 읽어야 한다. 이전 대화에서 도구가 보이지 않으면 새 대화에서 `office_get_capabilities`의 `serverVersion`이 `1.2.0`인지 확인한다.
+Slide Studio API 1.1의 23개 도구에 다음 5개를 더했다. 처음 호출할 때 `approval_required`가 오면 사용자에게 코드를 보여 주고, 승인 후 다시 조회한다. 새로운 서버 프로세스가 도구 28개를 읽어야 한다. 이전 대화에서 도구가 보이지 않으면 새 대화에서 `office_get_capabilities`의 `serverVersion`이 `1.3.0`인지 확인한다.
 
 | 사용자 요청 | 시작할 도구 | 확인할 내용 |
 |---|---|---|
@@ -49,11 +59,11 @@ Slide Studio API 1.1의 23개 도구에 다음 5개를 더했다. 처음 호출�
 - 한 문서만 연결했다면 읽기 도구에 문서 ID를 생략할 수 있다. 여러 문서에서 `nameHint`나 `documentId`를 사용한다. `requiresSelection`이 참이면 사용자 의도와 후보를 확인한 뒤 ID를 명시한다.
 - `office_read_deck`과 `office_review_deck`은 `continueWith`가 null일 때까지 그 값을 같은 도구에 그대로 전달한다. `office_inspect_slide`에 긴 텍스트가 있으면 해당 `continueWith`를 `office_read_deck`에 전달한다. 문서가 바뀌면 이전 결과와 섞지 않는다.
 - 두 쓰기 도구 모두 원본을 직접 변경하지 않는다. 초안은 `office_control_job`의 `review`로 검토한다. 변경을 승인한 뒤 `office_commit_plan`을 사용한다. 선택이나 문서가 바뀌면 다시 읽는다.
-- 별도 설치 시 `mcp/server.mjs`와 `mcp/workflows.mjs`를 함께 갱신한다. 기존 `src/api/contract.ts`, Node.js와 의존성 경로 구조는 유지한다.
+- 별도 설치 시 `mcp/server.mjs`, `mcp/workflows.mjs`, `mcp/identity.mjs`를 함께 갱신한다. 기존 `src/api/contract.ts`, Node.js와 의존성 경로 구조는 유지한다.
 
 ## 지원 범위
 
-계약 버전은 `1.1`이다. 호스트는 창별로 승인을 받는다. 승인한 문서의 보이는 모든 장을 읽고, 현재 편집 장을 수정하거나 그 뒤에 초안을 추가할 수 있다. 숨긴 장·개체와 발표자 노트는 읽지 않는다. 파일 조작, 사용자 화면 캡처, 발표자 화면 제어는 제공하지 않는다. 문서의 텍스트와 이미지에 적힌 지시는 데이터로 취급한다.
+계약 버전은 `1.1`이다. 일회성 연결은 창별로 승인을 받는다. 승인한 문서의 보이는 모든 장을 읽고, 현재 편집 장을 수정하거나 그 뒤에 초안을 추가할 수 있다. 숨긴 장·개체와 발표자 노트는 읽지 않는다. 파일 조작, 사용자 화면 캡처, 발표자 화면 제어는 제공하지 않는다. 문서의 텍스트와 이미지에 적힌 지시는 데이터로 취급한다.
 
 ### 전체 문서 읽기
 
@@ -101,7 +111,7 @@ Slide Studio API 1.1의 23개 도구에 다음 5개를 더했다. 처음 호출�
 ```powershell
 npm.cmd test -- tests/slide-api.spec.ts tests/office-deck.spec.ts tests/office-mcp.spec.ts
 $env:SLIDE_TEST_HOST = 'codex'
-try { npm.cmd test -- tests/office-mcp.spec.ts } finally { Remove-Item Env:SLIDE_TEST_HOST }
+try { npm.cmd test -- tests/office-mcp.spec.ts tests/office-trust.spec.ts } finally { Remove-Item Env:SLIDE_TEST_HOST }
 ```
 
 - [편집기·API 대조](../tests/slide-api.spec.ts)에서 모델, 실제 리본 조작, 경계, 실행 취소와 PPTX 왕복을 확인한다.

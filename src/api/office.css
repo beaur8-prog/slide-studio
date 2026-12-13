@@ -74,6 +74,8 @@
   background: #246143;
 }
 .office-mcp-panel.pairing {
+  max-height: calc(100vh - 84px);
+  word-break: keep-all;
   border-top: 5px solid #246143;
   padding: 18px 20px;
 }
@@ -92,6 +94,34 @@
   padding: 12px 14px;
   background: #edf5f0;
   border-radius: 8px;
+}
+.office-trust {
+  grid-column: 1 / -1;
+  display: block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eff5fb;
+  color: #18374b;
+}
+label.office-trust {
+  cursor: pointer;
+}
+.office-trust input {
+  width: 18px;
+  height: 18px;
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+  accent-color: #21664c;
+}
+.office-trust span,
+.office-trust div {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.office-trust button {
+  margin-top: 8px;
 }
 .office-mcp-code code {
   font-family: Consolas, monospace;

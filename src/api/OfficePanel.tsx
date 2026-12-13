@@ -17,17 +17,22 @@ type Connection = {
   type: "state";
   active?: string;
   edit?: boolean;
-  pending: { code: string; expiresAt: number }[];
+  automatic?: boolean;
+  remembered?: "read" | "edit";
+  pending: { code: string; expiresAt: number; canRemember?: boolean }[];
 };
 export type OfficeBridge = {
   subscribe: (
     fn: (
       event:
         | Connection
+        | { type: "trustError" }
         | { type: "call"; name: Tool; code: string; id: number; args: unknown },
     ) => void,
   ) => () => void;
-  grant: (code: string, edit: boolean) => void;
+  grant: (code: string, edit: boolean, remember: boolean) => void;
+  forget: () => void;
+  reset: () => void;
   revoke: () => void;
   reply: (code: string, id: number, result: Answer) => void;
 };
@@ -70,6 +75,8 @@ export default function OfficePanel(props: Props) {
   });
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [remember, setRemember] = useState<string>();
+  const [trustError, setTrustError] = useState(false);
   const [review, setReview] = useState<Review>();
   const [preview, setPreview] = useState<Preview>();
   const [cursor, setCursor] = useState(0);
@@ -127,7 +134,18 @@ export default function OfficePanel(props: Props) {
     let code: string | undefined;
     let pending: Connection["pending"] = [];
     const unsubscribe = bridge.subscribe((event) => {
+      if (event.type === "trustError") {
+        setTrustError(true);
+        setOpen(true);
+        return;
+      }
       if (event.type === "state") {
+        setTrustError(false);
+        setRemember((prev) =>
+          event.pending.some((p) => p.code === prev && p.canRemember)
+            ? prev
+            : undefined,
+        );
         const released = code && !event.active;
         if (code !== event.active) {
           session.current?.dispose();
@@ -211,7 +229,9 @@ export default function OfficePanel(props: Props) {
           : "읽기 연결"
         : state.pending.length
           ? "연결 요청"
-          : "";
+          : state.remembered
+            ? "자동 연결 대기"
+            : "";
   return (
     <>
       <button
@@ -270,6 +290,24 @@ export default function OfficePanel(props: Props) {
                 닫기
               </button>
             </header>
+            {trustError && (
+              <p role="alert">
+                자동 연결 설정을 저장하지 못했습니다. 다시 시도해 주세요.
+              </p>
+            )}
+            {state.remembered && (
+              <div className="office-trust">
+                <strong>
+                  Codex 자동 연결 ·{" "}
+                  {state.remembered === "edit" ? "편집" : "읽기"}
+                </strong>
+                <div>
+                  모든 Slide Studio 문서에 적용됩니다. 변경할 때마다 승인이
+                  필요합니다.
+                </div>
+                <button onClick={() => bridge.forget()}>자동 연결 해제</button>
+              </div>
+            )}
             {!state.active ? (
               <>
                 {waiting ? (
@@ -277,10 +315,7 @@ export default function OfficePanel(props: Props) {
                     <p className="office-mcp-document">
                       {document.title.replace(/ — Slide Studio$/, "")}
                     </p>
-                    <p>
-                      Codex에 표시된 코드와 일치할 때만 이 창의 연결을
-                      허용하세요.
-                    </p>
+                    <p>Codex에 표시된 코드와 일치할 때만 허용하세요.</p>
                   </>
                 ) : (
                   <p role="status">
@@ -288,22 +323,42 @@ export default function OfficePanel(props: Props) {
                       "대기 중인 연결이 없습니다. Codex에 현재 슬라이드를 읽어 달라고 요청하세요."}
                   </p>
                 )}
-                {state.pending.map(({ code, expiresAt }) => (
+                {state.pending.map(({ code, expiresAt, canRemember }) => (
                   <div className="office-pair" key={code}>
                     <div className="office-mcp-code">
                       <code>{code}</code>
                       <span>남은 시간 {remaining(expiresAt, now)}</span>
                     </div>
+                    {canRemember && (
+                      <label className="office-trust">
+                        <input
+                          type="checkbox"
+                          checked={remember === code}
+                          onChange={(e) =>
+                            setRemember(e.target.checked ? code : undefined)
+                          }
+                        />
+                        <strong>이 PC의 Codex 기억</strong>
+                        <span>
+                          지금 열려 있거나 앞으로 열 모든 문서에 같은 권한으로
+                          자동 연결합니다. 재시작 후에도 유지됩니다.
+                        </span>
+                      </label>
+                    )}
                     <button
                       disabled={expiresAt <= now}
-                      onClick={() => bridge.grant(code, false)}
+                      onClick={() =>
+                        bridge.grant(code, false, remember === code)
+                      }
                     >
                       읽기 허용
                     </button>
                     <button
                       className="grant"
                       disabled={expiresAt <= now}
-                      onClick={() => bridge.grant(code, true)}
+                      onClick={() =>
+                        bridge.grant(code, true, remember === code)
+                      }
                     >
                       편집 허용
                     </button>
@@ -311,16 +366,20 @@ export default function OfficePanel(props: Props) {
                 ))}
                 {waiting && (
                   <p className="office-mcp-hint">
-                    이 문서 전체의 내용과 슬라이드 이미지를 읽을 수 있습니다.
-                    숨긴 장·개체와 발표자 노트는 제외됩니다. 편집은 변경안별로
-                    승인합니다.
+                    슬라이드 내용과 이미지를 읽습니다. 숨긴 장·개체와 발표자
+                    노트는 제외합니다. 문서 변경은 매번 승인해야 합니다.
                   </p>
                 )}
               </>
             ) : (
               <>
                 <p>
-                  {status} · <code>{state.active}</code>
+                  {status} ·{" "}
+                  {state.automatic ? (
+                    "자동 연결됨"
+                  ) : (
+                    <code>{state.active}</code>
+                  )}
                 </p>
                 {state.pending.length > 0 && (
                   <p>
@@ -457,15 +516,17 @@ export default function OfficePanel(props: Props) {
                     </button>
                   </>
                 )}
-                <button
-                  onClick={() => {
-                    session.current?.dispose();
-                    session.current = null;
-                    bridge.revoke();
-                  }}
-                >
-                  연결 해제
-                </button>
+                {!state.automatic && (
+                  <button
+                    onClick={() => {
+                      session.current?.dispose();
+                      session.current = null;
+                      bridge.revoke();
+                    }}
+                  >
+                    연결 해제
+                  </button>
+                )}
               </>
             )}
           </section>,

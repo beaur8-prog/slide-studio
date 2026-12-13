@@ -83,6 +83,7 @@ async function choose(call, args) {
   const focused = matches.filter((d) => d.focused);
   if (matches.length === 1) return matches[0];
   if (!args.nameHint && focused.length === 1) return focused[0];
+  if(!args.nameHint&&!focused.length&&matches[0].recentEditor)return matches[0];
   return {
     status: "choose_document",
     requiresSelection: true,

@@ -63,7 +63,9 @@ test("Codex creates privately without pairing an existing editor", async ({}, in
               yPt: 12 + i * 3,
             })),
           },
-          { title: "End" },
+          ...Array.from({ length: 5 }, (_, i) => ({
+            title: "Page " + (i + 2),
+          })),
         ],
       };
       const invalid = await call("create_presentation", {
@@ -78,10 +80,50 @@ test("Codex creates privately without pairing an existing editor", async ({}, in
         "heightPt",
       ]);
       expect(app.windows()).toHaveLength(1);
+      const source = await app.browserWindow(original);
+      await source.evaluate((win) => win.minimize());
+      await expect
+        .poll(() => source.evaluate((win) => win.isMinimized()))
+        .toBe(true);
       const fresh = app.waitForEvent("window");
-      const made = await call("create_presentation", req);
+      const drawing = call("create_presentation", req);
+      const editor = await fresh;
+      const created = await app.browserWindow(editor);
+      const progress = editor.locator(".office-creating [role=status]");
+      await expect(progress).toContainText("1 / 6");
+      expect(
+        await created.evaluate(
+          (win) =>
+            win.isVisible() &&
+            !win.isMinimized() &&
+            (win.isFocused() || win.isAlwaysOnTop()),
+        ),
+      ).toBe(true);
+      expect(await source.evaluate((win) => win.isMinimized())).toBe(true);
+      await editor.waitForFunction(
+        () => {
+          const bar = document.querySelector<HTMLProgressElement>(
+            ".office-creating progress",
+          );
+          return bar && bar.value >= 2 && bar.value < bar.max;
+        },
+        undefined,
+        { timeout: 4000 },
+      );
+      expect(await created.evaluate((win) => win.isAlwaysOnTop())).toBe(false);
+      // A deliberate switch during generation must survive the next slides.
+      await source.evaluate((win) => {
+        win.restore();
+        win.show();
+        win.focus();
+      });
+      await expect
+        .poll(() => source.evaluate((win) => win.isFocused()))
+        .toBe(true);
+      const made = await drawing;
+      expect(await source.evaluate((win) => win.isFocused())).toBe(true);
       expect(made).toMatchObject({
-        totalSlides: 2,
+        totalSlides: 6,
         applied: true,
         fileSaved: false,
       });
@@ -91,7 +133,8 @@ test("Codex creates privately without pairing an existing editor", async ({}, in
       expect(app.windows()).toHaveLength(2);
       await expect(original.locator(".office-mcp-trigger")).toHaveText("MCP");
       await expect(original.locator(".office-mcp-panel")).toBeHidden();
-      await expect((await fresh).locator(".office-mcp-panel")).toBeHidden();
+      await expect(editor.locator(".office-mcp-panel")).toBeHidden();
+      expect(await source.evaluate((win) => win.isFocused())).toBe(true);
       const docs = (await call("list_documents")).documents;
       expect(docs).toHaveLength(1);
       expect(docs[0].documentId).toBe(made.documentId);
@@ -106,9 +149,16 @@ test("Codex creates privately without pairing an existing editor", async ({}, in
       await host.close();
     }
   } finally {
-    await app.evaluate(({ app }) => {
-      setTimeout(() => app.exit(0), 50);
-      return true;
-    });
+    const child = app.process();
+    if (child.exitCode === null) {
+      const exited = new Promise<void>((resolve) =>
+        child.once("exit", () => resolve()),
+      );
+      await app.evaluate(({ app }) => {
+        setTimeout(() => app.exit(0), 50);
+        return true;
+      });
+      await exited;
+    }
   }
 });

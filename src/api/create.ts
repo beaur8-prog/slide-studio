@@ -83,7 +83,9 @@ export async function createDeck(
       index: deck.slides.length,
       total: data.slides.length,
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Give the window time to appear before advancing past the cover.
+    const dwellMs = deck.slides.length === 1 ? 850 : 350;
+    await new Promise((resolve) => setTimeout(resolve, dwellMs));
   }
   check(!signal.aborted, "CANCELLED");
   check(!documentCapacityError(deck), "LIMIT_EXCEEDED");

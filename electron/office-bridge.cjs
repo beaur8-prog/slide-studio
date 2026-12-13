@@ -5,6 +5,27 @@ const net = require("node:net");
 const { randomUUID, randomBytes } = require("node:crypto");
 
 const { verifyIdentity, trustStore } = require("./office-trust.cjs");
+// Raise only once at the start of visible authoring. Windows may decline
+// keyboard focus for a request from a background process. Briefly lift the
+// editor above the host in that case, without pinning it over other work.
+function showAuthoringWindow(win) {
+  if (win.isDestroyed() || !win.isEnabled()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.moveTop();
+  win.focus();
+  if (process.platform !== "win32" || win.isFocused() || win.isAlwaysOnTop())
+    return;
+  win.setAlwaysOnTop(true);
+  const release = () => {
+    clearTimeout(timer);
+    win.removeListener("blur", release);
+    if (!win.isDestroyed()) win.setAlwaysOnTop(false);
+  };
+  const timer = setTimeout(release, 650);
+  win.once("blur", release);
+}
+
 // Ordinary pairing is window-scoped. A remembered client must prove key
 // possession on every new pipe, independently of the profile descriptor.
 function createOfficeBridge(createBlank) {
@@ -51,6 +72,12 @@ function createOfficeBridge(createBlank) {
         code: grant.code,
         resolve: (result) => {
           clearTimeout(timer);
+          if (
+            name === "office_start_job" &&
+            args.mode !== "background" &&
+            result?.jobId
+          )
+            showAuthoringWindow(grant.win);
           resolve(result);
         },
       });
@@ -105,6 +132,7 @@ function createOfficeBridge(createBlank) {
     const grant = activeFor(win);
     if (!grant || (peer.auto ? !grant.auto : grant.owner !== peer))
       return { error: "WINDOWS_CHANGED" };
+    showAuthoringWindow(win);
     // This is the only place allowed to emit a create event, and win was
     // allocated by this request. A caller-supplied target is never accepted.
     const result = await invoke(

@@ -231,6 +231,11 @@ test("Codex opt-in remembers the chosen permission, isolates documents and forge
     await generated.close();
     await page.bringToFront();
     const current = await call("inspect_slide", { includeImage: false });
+    const targetWindow = await app!.browserWindow(page);
+    await targetWindow.evaluate((win) => win.minimize());
+    await expect
+      .poll(() => targetWindow.evaluate((win) => win.isMinimized()))
+      .toBe(true);
     const job = await call("prepare_draft", {
       ...current.editContext,
       slides: [
@@ -240,6 +245,11 @@ test("Codex opt-in remembers the chosen permission, isolates documents and forge
       ],
     });
     expect(job.state).toBe("running");
+    await expect
+      .poll(() =>
+        targetWindow.evaluate((win) => win.isVisible() && !win.isMinimized()),
+      )
+      .toBe(true);
     const progress = () =>
       call("get_job", { documentId: current.documentId, jobId: job.jobId });
     await expect.poll(async () => (await progress()).state).toBe("ready");

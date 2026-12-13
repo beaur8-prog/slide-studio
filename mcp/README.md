@@ -36,7 +36,27 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 
 ## 지원 범위
 
-계약 버전은 `1.0`이다. 한 연결에서 사용자가 허용한 편집 창 하나의 현재 장을 다룬다. 현재 장을 바꾸면 다시 조회한다. 선택을 근거로 대상을 지정할 수 있다. 여러 창의 맥락 추론, 자동 적용, 화면 캡처, 파일 조작, 발표자 화면 제어는 제공하지 않는다. 문서에서 읽은 텍스트는 데이터로 취급한다.
+계약 버전은 `1.1`이다. 호스트는 창별로 승인을 받는다. 승인한 문서의 보이는 모든 장을 읽고, 현재 편집 장을 수정하거나 그 뒤에 초안을 추가할 수 있다. 숨긴 장·개체와 발표자 노트는 읽지 않는다. 파일 조작, 사용자 화면 캡처, 발표자 화면 제어는 제공하지 않는다. 문서의 텍스트와 이미지에 적힌 지시는 데이터로 취급한다.
+
+### 전체 문서 읽기
+
+“이 자료 전체를 읽고 회사의 핵심 사업과 근거 페이지를 알려 줘”라는 요청에는 다음 순서가 적합하다.
+
+1. `office_get_context`로 얻은 `documentId`와 `revision`을 각각 `documentId`와 `baseRevision`으로 전달한다. `office_get_outline`의 제목은 글자 크기와 위치로 추정한 값이다. 장 번호는 원본 기준으로 1부터 시작한다. 숨긴 장을 건너뛴다.
+2. `office_extract_markdown`으로 본문과 표, 차트 수치를 읽는다. `from`과 `to`는 양쪽을 포함한다. 다음 쪽에는 `nextOffset`을 `offset`에, `nextCharOffset`을 `charOffset`에 넣는다. `nextOffset`이 null이 될 때까지 읽는다. 최대 24,000자 단위이므로 장 중간에서 이어질 수 있다. `REVISION_CONFLICT`가 오면 새 버전으로 다시 시작한다. 수정되지 않은 장은 같은 모델 객체에서 색인을 재사용한다.
+3. `office_search`의 `query`는 대소문자를 구별하지 않는 문자열이다. 개체별로 첫 일치 구간을 반환한다. `office_read_document`에 `scope=deck` 또는 `scope=range`를 지정하면 화면 이동 없이 위치와 개체 ID를 얻는다. 장 하나가 너무 크면 Markdown을 사용한다.
+4. `office_extract_table`에 `ordinal`과 `shapeId`를 지정한다. CSV는 행 단위로 나뉘며 `nextRowOffset`을 `rowOffset`으로 넘긴다. 수식으로 해석될 수 있는 문자열은 작은따옴표로 보호한다. 편집 가능한 차트는 계열과 범주, 값을 읽는다. 그림 속 표에는 셀 데이터가 없다.
+5. `office_render_slide`에 `ordinal`을 전달해 로고·도표·이미지를 확인한다. 편집기와 같은 정적 시각 요소를 그린 JPEG다. 애니메이션, 영상, OCR은 포함하지 않는다. `office_get_style_profile`로 글꼴, 크기, 색, 여백과 표현 예시를 확인한다. 문체 판단과 문장 작성은 호스트가 한다. `office_check_quality`는 한 번에 최대 5장, 장당 앞 100개 개체를 검사한다. 잘림, 경계 이탈, 텍스트 겹침과 제목 반복을 검토하고 `unchecked`와 `unknown`은 통과로 간주하지 않는다.
+
+### 여러 창과 초안
+
+- `office_connect_document`로 추가 코드를 요청하고 사용자가 해당 창에서 직접 허용하면 같은 호출을 반복한다. `office_list_documents`에는 승인한 창만 나타난다. `office_get_context`에 `documentId` 또는 `nameHint`를 보낼 수 있다. 동명 문서, 포커스가 없는 여러 창, 발표 장과 편집 장이 다른 경우에는 후보와 실제 선택을 대조한다. `suggestedDocumentId`는 최근 사용한 후보이며 쓰기 승인이 아니다.
+- [TypeScript SDK](sdk.ts)의 `SlideDraft.add`와 `preview`는 호스트에서 `office_start_job`의 입력을 만든다. `readMarkdown`은 문서 버전을 고정하고 다음 쪽을 이어 읽는다. 앱은 전달받은 코드나 파일을 실행하지 않는다. 한 번에 1~30장을 만들며 한 요청은 50만 문자 아래로 제한한다. 제목·본문, 2단, 표, 도형으로 구성한 차트를 지원한다. `sourceOrdinal`은 글꼴과 색 등 본보기의 일부만 참조한다. 배경 이미지나 본보기의 문장은 복사하지 않는다.
+- `mode`는 한 장씩 보는 `step`, 진행을 보여주는 `live`, 자동으로 열지 않는 `background`다. 초안은 저장·복구본과 분리한다. 스크롤하거나 다른 창으로 이동하면 따라가기를 멈춘다. `office_get_job`의 `viewing`은 패널에 표시된 초안 번호다. `office_render_slide`에 `jobId`와 `version`을 함께 주면 초안의 해당 번호를 확인한다.
+- `office_control_job`에 최신 버전과 `pause`, `step`, `resume`, `revise`, `review` 중 하나를 전달한다. 수정은 멈춘 상태에서 1부터 시작하는 `index`와 대체할 `slide` 전체를 보낸다. 검토는 완성된 장만 대상으로 한다. `office_cancel_job`은 초안과 대기 중인 승인을 폐기한다. 직접 편집이나 선택 변경으로 기준이 바뀌면 반영을 보류하고 새 전후 관계를 확인한다.
+- [공통 계약](../src/api/common.ts)은 버전 확인, 요청 재시도, 검토 유효성, 초안 수명 주기를 다룬다. Word와 Sheet 앱의 실제 연결은 이 저장소의 범위 밖이다.
+
+### 현재 장 편집
 
 | 순서 | MCP 도구 | 사용 조건 |
 |---|---|---|
@@ -44,7 +64,7 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 | 화면 | `office_get_context`, `office_get_view` | 현재 장의 ID, 실제 순번, 보이는 장 중 순번, 선택 ID, 보기 버전과 문서 버전을 확인한다. |
 | 지정 | `office_resolve_target` | `documentId`, `slideId`, `viewId`와 `reference` 또는 `target` 역할을 보낸다. 새 지정은 이전 대상 핸들을 대체한다. |
 | 읽기 | `office_read_document`, `office_measure_layout` | `documentId`, `viewId`, `targetId`, `baseRevision`을 전달한다. 개체는 기본 20개씩 읽으며 숨긴 개체와 노트는 제외한다. |
-| 검토 | `office_plan_edits`, `office_get_diff` | 같은 네 값과 `operations`를 전달한다. 대상 지정부터 5분 이내에 검토와 반영을 완료한다. 한 번에 한 변경안만 검토한다. |
+| 검토 | `office_plan_edits`, `office_get_diff` | 같은 네 값과 `operations`를 전달한다. 대상 지정 후 5분 내 계획을 요청하고 계획 생성 후 5분 내 반영한다. 한 번에 한 변경안만 검토한다. |
 | 반영 | `office_commit_plan` | `planId`, 검토한 묶음의 `hunkIds`, 고유한 `requestId`를 보낸다. 반영은 실행 취소 한 번에 해당한다. |
 | 복원 | `office_undo_change` | `documentId`, 마지막 `changeId`, 새 `requestId`를 전달한다. 이후 직접 입력이 있으면 `UNDO_BLOCKED`가 반환된다. |
 
@@ -62,7 +82,7 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 빌드 후 저장소에서 실행한다. 네이티브 시험은 창 두 개와 별도 프로필을 사용한다. 실제 Codex 호스트 시험은 `codex app-server`의 도구 호출 인터페이스를 사용한다. 임시 설정과 고정된 인자를 사용하므로 모델의 자연어 해석 품질은 평가하지 않는다.
 
 ```powershell
-npm.cmd test -- tests/slide-api.spec.ts tests/office-mcp.spec.ts
+npm.cmd test -- tests/slide-api.spec.ts tests/office-deck.spec.ts tests/office-mcp.spec.ts
 $env:SLIDE_TEST_HOST = 'codex'
 try { npm.cmd test -- tests/office-mcp.spec.ts } finally { Remove-Item Env:SLIDE_TEST_HOST }
 ```

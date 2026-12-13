@@ -7,6 +7,22 @@ import { isElementHidden } from "../layers";
 import { schemas, operations, type Tool } from "./contract";
 import { planEdits, OfficeError, check } from "./edit";
 import { describe, measure } from "./layout";
+import { readDeck } from "./reading";
+import { renderSlide } from "./render";
+import {
+  guardVersion,
+  DraftQueue,
+  RequestHistory,
+  validateReview,
+} from "./common";
+import {
+  composeSlide,
+  validateBlock,
+  draftPlan,
+  type Draft,
+  type Preview,
+} from "./draft";
+import type { DraftBlock } from "./contract";
 
 type Command = {
   [K in Tool]: { name: K; args: z.infer<(typeof schemas)[K]> };
@@ -15,6 +31,11 @@ export type EditorSnapshot = {
   deck: Deck;
   display?: Deck;
   activeId: string;
+  presentingId?: string;
+  focused?: boolean;
+  lastFocus?: number;
+  lastSelection?: number;
+  previewIndex?: number;
   selected: string[];
   viewEpoch: number;
   busy: boolean;
@@ -26,6 +47,7 @@ type Editor = {
   commit: (base: Deck, next: Deck) => void;
   undo: () => void;
   review: (value?: Review) => void;
+  preview?: (value?: Preview) => void;
 };
 type Plan = ReturnType<typeof planEdits>;
 export type Review = {
@@ -62,8 +84,41 @@ export function createSlideApi(editor: Editor, edit: boolean) {
     | { review: Review; plan: Plan; base: Deck; viewId: string; until: number }
     | undefined;
   let change: { id: string; before: Deck; revision: number } | undefined;
-  const replies = new Map<string, { signature: string; result: Answer }>();
+  const replies = new RequestHistory<Answer>();
+  let job:
+    | {
+        queue: DraftQueue<DraftBlock, Draft>;
+        base: Deck;
+        revision: number;
+        viewId: string;
+        anchor: string;
+        follow: boolean;
+      }
+    | undefined;
+  function clearJob() {
+    const prev = job;
+    job = undefined;
+    if (prev) {
+      prev.queue.cancel();
+      editor.preview?.();
+    }
+  }
+  function publish() {
+    if (!job) return;
+    const { queue: q, base, follow } = job;
+    editor.preview?.({
+      jobId: q.id,
+      state: q.state,
+      version: q.version,
+      total: q.total,
+      slides: q.completed.map((x) => x.slide),
+      width: base.width,
+      height: base.height,
+      follow,
+    });
+  }
   const invalidate = () => {
+    if (job?.queue.state === "review") clearJob();
     pending = undefined;
     editor.review();
   };
@@ -74,15 +129,8 @@ export function createSlideApi(editor: Editor, edit: boolean) {
   function validate(planId: string) {
     const s = current(),
       p = pending;
-    check(p && p.review.planId === planId, "PLAN_NOT_FOUND");
-    check(Date.now() < p.until, "PLAN_EXPIRED");
-    check(
-      s.revision === p.review.baseRevision && s.deck === p.base,
-      "REVISION_CONFLICT",
-    );
-    check(s.viewId === p.viewId, "VIEW_STALE");
-    check(!s.busy, "EDITOR_BUSY");
-    return p;
+    validateReview(p, planId, { ...s, document: s.deck });
+    return p!;
   }
   function approve(planId: string) {
     try {
@@ -94,6 +142,28 @@ export function createSlideApi(editor: Editor, edit: boolean) {
       invalidate();
       return false;
     }
+  }
+  function reviewPlan(plan: Plan, s: ReturnType<typeof current>) {
+    const review: Review = {
+      planId: uid(),
+      baseRevision: s.revision,
+      hunks: [
+        { hunkId: uid(), changes: plan.changes, inserted: plan.inserted },
+      ],
+      checks: plan.checks,
+      approved: false,
+      applied: false,
+    };
+    check(JSON.stringify(review).length <= 250000, "LIMIT_EXCEEDED");
+    pending = {
+      review,
+      plan,
+      base: s.deck,
+      viewId: s.viewId,
+      until: Date.now() + lifetime,
+    };
+    editor.review(review);
+    return review;
   }
   function execute(tool: Tool, raw: unknown): Answer {
     check(Object.hasOwn(schemas, tool), "UNSUPPORTED_OPERATION");
@@ -109,32 +179,135 @@ export function createSlideApi(editor: Editor, edit: boolean) {
       name: s.deck.name,
       revision,
       appKind: "slides",
+      totalSlides: s.deck.slides.length,
+      focused: s.focused,
+      lastFocus: s.lastFocus,
+      lastSelection: s.lastSelection,
+      editorSlideId: s.activeId,
+      editorOrdinal: s.deck.slides.findIndex((x) => x.id === s.activeId) + 1,
+      selectedCount: s.selected.length,
+      draft: job
+        ? {
+            jobId: job.queue.id,
+            version: job.queue.version,
+            viewing: s.previewIndex,
+          }
+        : undefined,
+      presentingSlideId: s.presentingId,
+      presentingOrdinal: s.presentingId
+        ? s.deck.slides.findIndex((x) => x.id === s.presentingId) + 1
+        : undefined,
+      ambiguousView: !!s.presentingId && s.presentingId !== s.activeId,
     };
     if (name === "office_list_documents") return { documents: [summary] };
+    if (name === "office_connect_document") return summary;
+    if (name === "office_get_context" && args.nameHint)
+      check(
+        s.deck.name.toLowerCase().includes(args.nameHint.toLowerCase()),
+        "DOCUMENT_GONE",
+      );
+    if ("documentId" in args && args.documentId !== undefined)
+      guardVersion(documentId, revision, {
+        documentId: args.documentId,
+        baseRevision: "baseRevision" in args ? args.baseRevision : undefined,
+      });
     if (name === "office_get_capabilities")
       return {
-        apiVersion: "1.0",
+        apiVersion: "1.1",
         ...summary,
         permissions: edit
           ? ["read", "view", "layout", "edit"]
           : ["read", "view", "layout"],
         operations: edit ? operations : [],
-        scope: "currentSlide",
+        scope: "visibleDeck",
+        editScope: "currentSlide",
+        readFormats: ["structured", "markdown", "csv", "jpeg"],
+        maxDraftSlides: 30,
         units: "pt",
         maxOperations: 50,
         reviewMode: "required",
       };
-    if ("documentId" in args)
-      check(args.documentId === documentId, "DOCUMENT_GONE");
+    if (
+      name === "office_get_outline" ||
+      name === "office_search" ||
+      name === "office_extract_markdown" ||
+      name === "office_extract_table" ||
+      name === "office_get_style_profile" ||
+      name === "office_check_quality" ||
+      (name === "office_read_document" && args.scope)
+    ) {
+      return { ...summary, ...readDeck(s.display ?? s.deck, name, args) };
+    }
+    if (name === "office_render_slide") throw new OfficeError("ASYNC_REQUIRED");
+    if (
+      name === "office_get_job" ||
+      name === "office_control_job" ||
+      name === "office_cancel_job"
+    ) {
+      check(edit, "ACCESS_DENIED");
+      check(job && job.queue.id === args.jobId, "JOB_NOT_FOUND");
+      const q = job.queue;
+      if (name === "office_cancel_job") {
+        if (q.state === "review") invalidate();
+        else clearJob();
+        return { jobId: q.id, state: "cancelled" };
+      }
+      if (name === "office_control_job") {
+        check(q.version === args.version, "STALE_PREVIEW");
+        switch (args.action) {
+          case "pause":
+            q.pause();
+            break;
+          case "resume":
+            q.run();
+            break;
+          case "step":
+            q.run(true);
+            break;
+          case "revise":
+            check(args.slide && args.index, "INVALID_ARGUMENT");
+            q.replace(args.index, args.slide);
+            break;
+          case "review": {
+            check(!s.busy, "EDITOR_BUSY");
+            check(
+              job.base === s.deck && job.revision === revision,
+              "REVISION_CONFLICT",
+            );
+            check(
+              job.viewId === s.viewId && s.activeId === job.anchor,
+              "VIEW_STALE",
+            );
+            check(q.state === "paused" || q.state === "ready", "JOB_STATE");
+            const review = reviewPlan(
+              draftPlan(job.base, job.anchor, q.completed),
+              s,
+            );
+            q.review();
+            return review;
+          }
+        }
+      }
+      return {
+        jobId: q.id,
+        version: q.version,
+        state: q.state,
+        completed: q.completed.length,
+        viewing: s.previewIndex,
+        total: q.total,
+        conflict: job.base !== s.deck || job.viewId !== s.viewId,
+        slides: q.completed.map((d, i) => ({
+          index: i + 1,
+          title: d.slide.elements[0]?.text,
+          checks: d.checks,
+        })),
+      };
+    }
     if (name === "office_commit_plan" || name === "office_undo_change") {
       check(edit, "ACCESS_DENIED");
-      const prior = replies.get(args.requestId);
       const signature = JSON.stringify([name, args]);
-      if (prior) {
-        check(prior.signature === signature, "REQUEST_ID_REUSED");
-        return prior.result;
-      }
-      check(replies.size < 1000, "LIMIT_EXCEEDED");
+      const prior = replies.lookup(args.requestId, signature);
+      if (prior) return prior;
       check(!s.busy, "EDITOR_BUSY");
       let result: Answer;
       if (name === "office_commit_plan") {
@@ -182,7 +355,7 @@ export function createSlideApi(editor: Editor, edit: boolean) {
         change = undefined;
       }
       invalidate();
-      replies.set(args.requestId, { signature, result });
+      replies.remember(args.requestId, signature, result);
       return result;
     }
     if (name === "office_get_diff") return validate(args.planId).review;
@@ -243,7 +416,36 @@ export function createSlideApi(editor: Editor, edit: boolean) {
       target.viewId === s.viewId && target.slideId === slide.id,
       "VIEW_STALE",
     );
+    if (name === "office_start_job") {
+      check(edit && target.writable, "ACCESS_DENIED");
+      check(!s.busy, "EDITOR_BUSY");
+      check(!job && !pending, "REVIEW_PENDING");
+      args.slides.forEach((b) => validateBlock(s.deck, b));
+      const q = new DraftQueue(
+        uid(),
+        args.slides,
+        (b) => composeSlide(s.deck, b),
+        publish,
+      );
+      job = {
+        queue: q,
+        base: s.deck,
+        revision,
+        viewId: s.viewId,
+        anchor: slide.id,
+        follow: args.mode !== "background",
+      };
+      q.run(args.mode === "step");
+      return {
+        jobId: q.id,
+        state: q.state,
+        completed: q.completed.length,
+        version: q.version,
+        total: q.total,
+      };
+    }
     if (name === "office_plan_edits") {
+      check(!job, "REVIEW_PENDING");
       check(edit && target.writable, "ACCESS_DENIED");
       check(!s.busy, "EDITOR_BUSY");
       // Never swap the proposal behind a user's approval button.
@@ -255,26 +457,7 @@ export function createSlideApi(editor: Editor, edit: boolean) {
         "REVIEW_PENDING",
       );
       const plan = planEdits(s.deck, slide.id, args.operations);
-      const review: Review = {
-        planId: uid(),
-        baseRevision: revision,
-        hunks: [
-          { hunkId: uid(), changes: plan.changes, inserted: plan.inserted },
-        ],
-        checks: plan.checks,
-        approved: false,
-        applied: false,
-      };
-      check(JSON.stringify(review).length <= 250000, "LIMIT_EXCEEDED");
-      pending = {
-        review,
-        plan,
-        base: s.deck,
-        viewId: s.viewId,
-        until: target.until,
-      };
-      editor.review(review);
-      return review;
+      return reviewPlan(plan, s);
     }
     if (name === "office_measure_layout") {
       const ids = args.shapeIds;
@@ -296,6 +479,51 @@ export function createSlideApi(editor: Editor, edit: boolean) {
   return {
     approve,
     reject: invalidate,
+    documentId,
+    dispose: clearJob,
+    detachPreview() {
+      if (job) job.follow = false;
+    },
+    async request(tool: Tool, raw: unknown): Promise<Answer> {
+      if (tool !== "office_render_slide") return this.call(tool, raw);
+      try {
+        const parsed = schemas.office_render_slide.safeParse(raw);
+        check(parsed.success, "INVALID_ARGUMENT");
+        const args = parsed.data,
+          s = current();
+        guardVersion(documentId, s.revision, args);
+        const deck = s.display ?? s.deck;
+        let slide = deck.slides[args.ordinal - 1];
+        if (args.jobId) {
+          check(job && job.queue.id === args.jobId, "JOB_NOT_FOUND");
+          check(args.version === job.queue.version, "STALE_PREVIEW");
+          slide = job.queue.completed[args.ordinal - 1]?.slide;
+        }
+        check(slide && !slide.hidden, "TARGET_NOT_FOUND");
+        const image = await renderSlide(deck, slide, args.width ?? 960);
+        check(current().revision === s.revision, "REVISION_CONFLICT");
+        if (args.jobId)
+          check(
+            job &&
+              job.queue.id === args.jobId &&
+              job.queue.version === args.version,
+            "STALE_PREVIEW",
+          );
+        return {
+          documentId,
+          revision: s.revision,
+          slideId: slide.id,
+          ordinal: args.ordinal,
+          jobId: args.jobId,
+          version: args.jobId ? args.version : undefined,
+          image,
+        };
+      } catch (e) {
+        return {
+          error: e instanceof OfficeError ? e.message : "RENDER_FAILED",
+        };
+      }
+    },
     call(name: Tool, args: unknown): Answer {
       try {
         return execute(name, args);

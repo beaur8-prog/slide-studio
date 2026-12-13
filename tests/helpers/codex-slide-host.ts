@@ -12,7 +12,11 @@ export async function startCodexHost(profile: string) {
     [
       "[mcp_servers.slide_qa]",
       "command = " + JSON.stringify(process.execPath),
-      "args = [" + JSON.stringify(path.resolve("mcp/server.mjs")) + "]",
+      "args = [" +
+        JSON.stringify(
+          process.env.SLIDE_TEST_SERVER || path.resolve("mcp/server.mjs"),
+        ) +
+        "]",
       "env = { SLIDE_STUDIO_PROFILE = " + JSON.stringify(profile) + " }",
     ].join("\n"),
   );
@@ -66,7 +70,7 @@ export async function startCodexHost(profile: string) {
     });
     const status = await rpc("mcpServerStatus/list", {});
     const registered = status.data.find((s: any) => s.name === "slide_qa");
-    if (!registered || Object.keys(registered.tools).length !== 11)
+    if (!registered || Object.keys(registered.tools).length !== 23)
       throw Error("MCP tools unavailable in Codex");
     return {
       close,

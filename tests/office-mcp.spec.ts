@@ -9,7 +9,7 @@ import { startCodexHost } from "./helpers/codex-slide-host";
 
 test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip", async ({}, info) => {
   test.skip(process.platform !== "win32", "Windows named pipe");
-  test.setTimeout(150000);
+  test.setTimeout(process.env.SLIDE_TEST_SAMPLES ? 320000 : 150000);
   const profile = info.outputPath("isolated-profile");
   const filename = info.outputPath("office-demo.pptx");
   const env = { ...process.env };
@@ -60,6 +60,15 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       ? await alternate.call(name, args)
       : await client.callTool({ name, arguments: args });
     const value = reply.structuredContent ?? JSON.parse(reply.content[0].text);
+    if (tool === "render_slide" && !error && !value.error) {
+      const image = reply.content.find((x: any) => x.type === "image");
+      expect(image.mimeType).toBe("image/jpeg");
+      expect(image.data.length).toBeGreaterThan(2000);
+      await fs.writeFile(
+        info.outputPath("slide.jpg"),
+        Buffer.from(image.data, "base64"),
+      );
+    }
     if (value.status === "approval_required") expect(reply.isError).toBeFalsy();
     expect(
       value.error,
@@ -72,7 +81,7 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       alternate = await startCodexHost(profile);
     } else {
       await client.connect(transport);
-      expect((await client.listTools()).tools).toHaveLength(11);
+      expect((await client.listTools()).tools).toHaveLength(23);
     }
     const first = await app.firstWindow();
     await expect(first.locator(".save-indicator")).toHaveText("저장됨", {
@@ -274,6 +283,94 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     expect(await read()).toEqual(moved);
     await expect(first.getByTestId("slide-canvas")).not.toContainText(title);
     await page.screenshot({ path: info.outputPath("editor.png") });
+    const start = await call("start_job", {
+      ...(await bind()),
+      slides: [
+        { title: "첫 장", body: "내용" },
+        { title: "다음 장", body: "검토" },
+      ],
+      mode: "step",
+    });
+    expect(start.state).toBe("paused");
+    const job = { documentId, jobId: start.jobId };
+    await expect(page.locator(".office-draft")).toContainText("첫 장");
+    await page.getByText("한 장 더", { exact: true }).click();
+    await expect(page.locator(".office-draft")).toContainText("다음 장");
+    await page.screenshot({ path: info.outputPath("draft.png") });
+    const done = await call("get_job", job);
+    expect(done.completed).toBe(2);
+    expect(done.viewing).toBe(2);
+    await call("render_slide", {
+      ...job,
+      ordinal: 1,
+      version: done.version,
+      width: 480,
+    });
+    await call(
+      "render_slide",
+      { ...job, ordinal: 1, version: start.version },
+      "STALE_PREVIEW",
+    );
+    expect((await call("get_outline", { documentId })).totalSlides).toBe(
+      initial.totalSlides,
+    );
+    const review = await call("control_job", {
+      ...job,
+      version: done.version,
+      action: "review",
+    });
+    await page.getByText("변경 승인", { exact: true }).click();
+    const applied = await call("commit_plan", {
+      planId: review.planId,
+      hunkIds: [review.hunks[0].hunkId],
+      requestId: randomUUID(),
+    });
+    expect((await call("extract_markdown", { documentId })).markdown).toContain(
+      "다음 장",
+    );
+    expect(
+      (await call("search", { documentId, query: "다음 장" })).hits[0].ordinal,
+    ).toBe(3);
+    await call("render_slide", { documentId, ordinal: 2, width: 640 });
+    expect((await call("get_context")).ordinal).toBe(1);
+    await call("undo_change", {
+      documentId,
+      changeId: applied.changeId,
+      requestId: randomUUID(),
+    });
+    expect((await call("get_outline", { documentId })).totalSlides).toBe(
+      initial.totalSlides,
+    );
+    const extra = await call("connect_document");
+    expect(extra.status).toBe("approval_required");
+    await first
+      .locator(".office-pair")
+      .filter({ hasText: extra.pairingCode })
+      .getByText("읽기 허용")
+      .click();
+    await expect(first.locator(".office-mcp-trigger")).toContainText(
+      "읽기 연결",
+    );
+    const other = await call("connect_document");
+    expect(other.documentId).not.toBe(documentId);
+    if (other.name === initial.name)
+      expect(
+        (await call("get_context", { nameHint: other.name })).requiresSelection,
+      ).toBe(true);
+    expect((await call("list_documents")).documents).toHaveLength(2);
+    expect((await call("get_context", { documentId })).documentId).toBe(
+      documentId,
+    );
+    expect(
+      (await call("extract_markdown", { documentId: other.documentId }))
+        .markdown,
+    ).not.toContain(title);
+    await first.locator(".office-mcp-trigger").click();
+    await first.getByText("연결 해제", { exact: true }).click();
+    await expect
+      .poll(async () => (await call("list_documents")).documents?.length)
+      .toBe(1);
+    await page.bringToFront();
     // Revoke a real outstanding proposal. Local save must work offline.
     const revoked = await plan(distribute);
     await page.getByText("변경 승인", { exact: true }).click();
@@ -338,6 +435,93 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     await expect
       .poll(async () => (await call("get_context")).revision)
       .toBeGreaterThan(reopened.revision);
+    const samples = process.env.SLIDE_TEST_SAMPLES;
+    if (samples) {
+      let n = 0;
+      for (const file of (await fs.readdir(samples)).filter((x) =>
+        x.endsWith(".pptx"),
+      )) {
+        await stop();
+        const copy = info.outputPath("example-" + ++n + ".pptx");
+        await fs.copyFile(path.join(samples, file), copy);
+        app = await launch(copy);
+        page = await app.firstWindow();
+        await expect
+          .poll(
+            async () => {
+              for (const candidate of app.windows()) {
+                if (
+                  (await candidate.title()).includes("example-" + n + ".pptx")
+                ) {
+                  page = candidate;
+                  return true;
+                }
+              }
+              return false;
+            },
+            { timeout: 25000 },
+          )
+          .toBe(true);
+        await page.bringToFront();
+        await expect(page.locator(".office-mcp-trigger")).toBeVisible();
+        await pair(false);
+        const ctx = await call("get_context");
+        const ref = { documentId: ctx.documentId, baseRevision: ctx.revision };
+        const outline = await call("get_outline", { ...ref, limit: 100 });
+        if (file.includes("노르비텍")) expect(outline.totalSlides).toBe(28);
+        expect(outline.totalSlides).toBeGreaterThan(1);
+        const started = Date.now();
+        let offset = 0,
+          charOffset = 0,
+          md = "",
+          pages = 0;
+        do {
+          const part = await call("extract_markdown", {
+            ...ref,
+            offset,
+            charOffset,
+          });
+          md += part.markdown;
+          offset = part.nextOffset;
+          charOffset = part.nextCharOffset;
+          expect(++pages).toBeLessThan(1000);
+        } while (offset !== null);
+        expect(md.match(/^## \d+\. /gm)?.length).toBe(outline.visibleInRange);
+        console.log(
+          "sample",
+          n,
+          "slides",
+          outline.totalSlides,
+          "read",
+          outline.visibleInRange,
+          "chars",
+          md.length,
+          "pages",
+          pages,
+          "ms",
+          Date.now() - started,
+        );
+        const end = outline.slides.at(-1).ordinal;
+        expect(
+          (
+            await call("read_document", {
+              ...ref,
+              scope: "range",
+              from: end,
+              to: end,
+            })
+          ).slides[0].ordinal,
+        ).toBe(end);
+        await call("get_style_profile", ref);
+        await call("check_quality", { ...ref, limit: 2 });
+        await call("render_slide", { ...ref, ordinal: 1, width: 680 });
+        await fs.rename(
+          info.outputPath("slide.jpg"),
+          info.outputPath("sample-" + n + ".jpg"),
+        );
+        expect((await call("get_context")).viewId).toBe(ctx.viewId);
+      }
+    }
   } catch (error) {
     if (page && !page.isClosed())
       await page

@@ -10,10 +10,8 @@ import { sameDocument, sameValue } from "../document-changes";
 import { describe, measure } from "./layout";
 import type { Operation } from "./contract";
 
-export class OfficeError extends Error {}
-export function check(ok: unknown, code: string): asserts ok {
-  if (!ok) throw new OfficeError(code);
-}
+import { check } from "./common";
+export { check, OfficeError } from "./common";
 function editable(s: Slide, id: string) {
   const e = s.elements.find((e) => e.id === id);
   check(e && !isElementHidden(e), "TARGET_NOT_FOUND");

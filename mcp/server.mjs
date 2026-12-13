@@ -14,7 +14,7 @@ const profile =
   process.env.SLIDE_STUDIO_PROFILE ||
   path.join(process.env.APPDATA || "", "Slide Studio");
 const server = new Server(
-  { name: "slide-studio", version: "1.0.0" },
+  { name: "slide-studio", version: "1.1.0" },
   { capabilities: { tools: {} } },
 );
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -24,8 +24,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
   }),
 }));
 
-let pipe,
-  sequence = 0,
+const channels = new Set();
+let sequence = 0,
   queue = Promise.resolve();
 async function connect() {
   const info = JSON.parse(
@@ -37,12 +37,86 @@ async function connect() {
   socket.setEncoding("utf8");
   socket.on("error", () => socket.destroy());
   socket.write(JSON.stringify({ secret: info.secret }) + "\n");
-  return socket;
+  const channel = { socket, plans: new Set() };
+  channels.add(channel);
+  socket.once("close", () => channels.delete(channel));
+  return channel;
 }
 async function call(name, args) {
-  if (!pipe || pipe.destroyed) pipe = await connect();
-  const socket = pipe,
-    id = ++sequence;
+  const live = [...channels].filter((c) => !c.socket.destroyed);
+  let channel;
+  if (name === "office_connect_document") {
+    channel = live.find((c) => !c.documentId);
+    if (!channel && live.length >= 8) return { error: "LIMIT_EXCEEDED" };
+    channel ??= await connect();
+  } else if (!live.length) channel = await connect();
+  else if (live.length === 1) channel = live[0];
+  else {
+    if (
+      name === "office_list_documents" ||
+      (!args.documentId && name === "office_get_context")
+    ) {
+      const snapshots = await Promise.all(
+        live.map((c) => exchange(c, "office_list_documents", {})),
+      );
+      const documents = snapshots
+        .flatMap((r) => r.documents ?? [])
+        .sort((a, b) => (b.lastFocus || 0) - (a.lastFocus || 0));
+      if (!documents.length) return snapshots[0];
+      const matching = args.nameHint
+        ? documents.filter((d) =>
+            d.name.toLowerCase().includes(args.nameHint.toLowerCase()),
+          )
+        : documents;
+      const focused = matching.filter((d) => d.focused);
+      const candidate =
+        matching.length === 1
+          ? matching[0]
+          : !args.nameHint && focused.length === 1
+            ? focused[0]
+            : undefined;
+      const recent = matching[0];
+      const suggestion =
+        candidate ??
+        (recent?.lastFocus > 0 && recent.lastFocus > matching[1]?.lastFocus
+          ? recent
+          : undefined);
+      const pending = snapshots.find((r) => r.pairingCode)?.pairingCode;
+      if (
+        name === "office_list_documents" ||
+        !candidate ||
+        candidate.ambiguousView
+      )
+        return {
+          documents,
+          pending,
+          suggestedDocumentId: suggestion?.documentId,
+          requiresSelection: !candidate || candidate.ambiguousView,
+        };
+      channel = live.find((c) => c.documentId === candidate.documentId);
+    } else if (args.documentId)
+      channel = live.find((c) => c.documentId === args.documentId);
+    else if (args.planId) channel = live.find((c) => c.plans.has(args.planId));
+    else if (name === "office_get_capabilities")
+      channel = live.find((c) => c.documentId);
+    if (!channel)
+      return { error: args.planId ? "PLAN_NOT_FOUND" : "DOCUMENT_GONE" };
+  }
+  return exchange(channel, name, args);
+}
+async function exchange(channel, name, args) {
+  const result = await send(channel.socket, name, args);
+  const documentId = result.documents?.[0]?.documentId ?? result.documentId;
+  if (documentId) channel.documentId = documentId;
+  if (result.planId) {
+    channel.plans.add(result.planId);
+    if (channel.plans.size > 2000)
+      channel.plans.delete(channel.plans.values().next().value);
+  }
+  return result;
+}
+async function send(socket, name, args) {
+  const id = ++sequence;
   const line = JSON.stringify({ id, name, args }) + "\n";
   if (line.length > 500000) return { error: "LIMIT_EXCEEDED" };
   return new Promise((resolve) => {
@@ -98,6 +172,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   const needsApproval =
     result.error === "APPROVAL_REQUIRED" &&
     [
+      "office_connect_document",
       "office_get_context",
       "office_list_documents",
       "office_get_capabilities",
@@ -111,12 +186,31 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         "Show the user this code and ask them to allow this connection in the intended Slide Studio window. Wait for them, then retry the same tool. Do not switch to reading the file or grant access yourself.",
     };
   }
+  if (result.image && name === "office_render_slide") {
+    const { image, ...metadata } = result;
+    const structuredContent = {
+      ...metadata,
+      width: image.width,
+      height: image.height,
+    };
+    return {
+      content: [
+        { type: "text", text: JSON.stringify(structuredContent) },
+        { type: "image", data: image.data, mimeType: image.mimeType },
+      ],
+      structuredContent,
+      isError: false,
+    };
+  }
   return {
     content: [{ type: "text", text: JSON.stringify(result) }],
     structuredContent: result,
     isError: !!result.error,
   };
 });
-server.onclose = () => pipe?.destroy();
-process.stdin.once("end", () => pipe?.destroy());
+function closeAll() {
+  for (const c of channels) c.socket.destroy();
+}
+server.onclose = closeAll;
+process.stdin.once("end", closeAll);
 await server.connect(new StdioServerTransport());

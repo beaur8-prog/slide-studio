@@ -489,6 +489,7 @@ export default function App() {
   // Session identity is independent of Deck.id (also preserved by save-as).
   const [officeEpoch, setOfficeEpoch] = useState(0);
   const officeRevision = useRef(0);
+  const officeSelection = useRef(0);
   useLayoutEffect(() => { officeRevision.current++; }, [history.present]);
   const [activeId, setActiveId] = useState(deck.slides[0].id);
   const activeIdRef = useRef(activeId);
@@ -774,6 +775,7 @@ export default function App() {
     setTextMenu(null);
     setColorPalette(null);
   }, [activeId, deck.id, modal, presenting, sorter]);
+  useLayoutEffect(() => { officeSelection.current = Date.now(); }, [activeId, selected]);
   const presentationActive = useRef(false);
   const presentationView = useRef<HTMLDivElement>(null);
   const [deferredVideos, setDeferredVideos] = useState<DeferredVideos>();
@@ -6219,6 +6221,8 @@ export default function App() {
             read={() => ({
               deck: history.present, display: deck, previous: history.past.at(-1), activeId, selected,
               viewEpoch: clipboardContext.current, revision: officeRevision.current,
+              presentingId: presenting ? deck.slides[presentIndex]?.id : undefined,
+              lastSelection: officeSelection.current,
               busy: !!(busy || modal || presentationActive.current || pendingInk || editing ||
                 transaction.current || openingFile.current || savingPptx.current ||
                 printing.current || cropImage || sorter || !mutationAllowed.current ||

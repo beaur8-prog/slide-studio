@@ -10,6 +10,8 @@ import {
 import type { Tool } from "./contract";
 import type { Deck } from "../types";
 import "./office.css";
+import SlidePreview from "../SlidePreview";
+import type { Preview } from "./draft";
 
 type Connection = {
   type: "state";
@@ -69,6 +71,48 @@ export default function OfficePanel(props: Props) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [review, setReview] = useState<Review>();
+  const [preview, setPreview] = useState<Preview>();
+  const [cursor, setCursor] = useState(0);
+  const viewed = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    viewed.current =
+      open && !props.disabled && preview ? cursor + 1 : undefined;
+  }, [open, props.disabled, preview, cursor]);
+  const lastFocus = useRef(document.hasFocus() ? Date.now() : 0);
+  useEffect(() => {
+    const focus = () => {
+      lastFocus.current = Date.now();
+    };
+    const detach = () => session.current?.detachPreview();
+    window.addEventListener("focus", focus);
+    window.addEventListener("blur", detach);
+    window.addEventListener("wheel", detach, true);
+    return () => {
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("blur", detach);
+      window.removeEventListener("wheel", detach, true);
+    };
+  }, []);
+  function control(action: "pause" | "resume" | "step" | "cancel" | "review") {
+    if (!preview || !session.current) return;
+    const api = session.current;
+    const { documentId } = api;
+    const job = { jobId: preview.jobId, documentId };
+    const res =
+      action === "cancel"
+        ? api.call("office_cancel_job", job)
+        : api.call("office_control_job", {
+            ...job,
+            version: preview.version,
+            action,
+          });
+    if (res.error)
+      setNotice(
+        "초안을 적용할 수 없습니다. 문서와 선택을 다시 확인하세요. (" +
+          res.error +
+          ")",
+      );
+  }
   const [now, setNow] = useState(Date.now);
   const waiting = !state.active && state.pending.length > 0;
   useEffect(() => {
@@ -86,14 +130,29 @@ export default function OfficePanel(props: Props) {
       if (event.type === "state") {
         const released = code && !event.active;
         if (code !== event.active) {
+          session.current?.dispose();
           code = event.active;
+          setPreview(undefined);
           setReview(undefined);
           setOpen(false);
           setNotice("");
           session.current = code
             ? createSlideApi(
                 {
-                  read: () => host.current.read(),
+                  read: () => ({
+                    ...host.current.read(),
+                    focused: document.hasFocus(),
+                    previewIndex: viewed.current,
+                    lastFocus: lastFocus.current,
+                  }),
+                  preview: (value) => {
+                    setPreview(value);
+                    if (value?.follow) {
+                      setOpen(true);
+                      setCursor(value.slides.length - 1);
+                    }
+                    if (!value) setCursor(0);
+                  },
                   commit: (base, next) => host.current.commit(base, next),
                   undo: () => host.current.undo(),
                   review: (value) => {
@@ -129,24 +188,30 @@ export default function OfficePanel(props: Props) {
         pending = event.pending;
         setState(event);
       } else if (code && event.code === code && session.current) {
-        const result = session.current.call(event.name, event.args);
-        bridge.reply(code, event.id, result);
+        const api = session.current;
+        void api.request(event.name, event.args).then((result) => {
+          if (session.current === api)
+            bridge.reply(event.code, event.id, result);
+        });
       }
     });
     return () => {
       unsubscribe();
+      session.current?.dispose();
       session.current = null;
     };
   }, [bridge]);
   const status = review
     ? "변경 검토"
-    : state.active
-      ? state.edit
-        ? "편집 연결"
-        : "읽기 연결"
-      : state.pending.length
-        ? "연결 요청"
-        : "";
+    : preview
+      ? "초안 " + preview.slides.length + "/" + preview.total
+      : state.active
+        ? state.edit
+          ? "편집 연결"
+          : "읽기 연결"
+        : state.pending.length
+          ? "연결 요청"
+          : "";
   return (
     <>
       <button
@@ -157,7 +222,10 @@ export default function OfficePanel(props: Props) {
         }
         aria-expanded={open && !props.disabled}
         title="이 창의 Office MCP 연결 관리"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (open) session.current?.detachPreview();
+          setOpen(!open);
+        }}
       >
         {waiting || review ? (
           <Bell size={17} aria-hidden />
@@ -181,7 +249,10 @@ export default function OfficePanel(props: Props) {
             aria-label="Office MCP"
             className={"office-mcp-panel" + (waiting ? " pairing" : "")}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setOpen(false);
+              if (e.key === "Escape") {
+                session.current?.detachPreview();
+                setOpen(false);
+              }
               e.stopPropagation();
             }}
           >
@@ -189,7 +260,13 @@ export default function OfficePanel(props: Props) {
               <strong aria-live="polite">
                 {waiting ? "MCP 연결 요청" : "Office MCP"}
               </strong>
-              <button aria-label="MCP 패널 닫기" onClick={() => setOpen(false)}>
+              <button
+                aria-label="MCP 패널 닫기"
+                onClick={() => {
+                  session.current?.detachPreview();
+                  setOpen(false);
+                }}
+              >
                 닫기
               </button>
             </header>
@@ -234,8 +311,9 @@ export default function OfficePanel(props: Props) {
                 ))}
                 {waiting && (
                   <p className="office-mcp-hint">
-                    읽기를 허용하면 현재 장의 내용이 전달됩니다. 편집을 허용해도
-                    변경안은 따로 승인해야 합니다.
+                    이 문서 전체의 내용과 슬라이드 이미지를 읽을 수 있습니다.
+                    숨긴 장·개체와 발표자 노트는 제외됩니다. 편집은 변경안별로
+                    승인합니다.
                   </p>
                 )}
               </>
@@ -251,6 +329,68 @@ export default function OfficePanel(props: Props) {
                   </p>
                 )}
                 {notice && <p>{notice}</p>}
+                {preview && preview.slides[cursor] && (
+                  <div className="office-draft">
+                    <strong>미리보기 · 원본에 반영되지 않은 초안</strong>
+                    <SlidePreview
+                      slide={preview.slides[cursor]}
+                      width={preview.width}
+                      height={preview.height}
+                      size={Math.min(378, window.innerWidth - 70)}
+                      active
+                    />
+                    <button
+                      disabled={cursor === 0}
+                      onClick={() => {
+                        session.current?.detachPreview();
+                        setCursor(cursor - 1);
+                      }}
+                    >
+                      이전
+                    </button>
+                    {cursor + 1} / {preview.slides.length}
+                    <button
+                      disabled={cursor + 1 >= preview.slides.length}
+                      onClick={() => {
+                        session.current?.detachPreview();
+                        setCursor(cursor + 1);
+                      }}
+                    >
+                      다음
+                    </button>
+                    {!review && (
+                      <div>
+                        {preview.state === "running" ? (
+                          <button onClick={() => control("pause")}>
+                            일시정지
+                          </button>
+                        ) : (
+                          <>
+                            {preview.state === "paused" && (
+                              <>
+                                <button onClick={() => control("resume")}>
+                                  계속
+                                </button>
+                                <button onClick={() => control("step")}>
+                                  한 장 더
+                                </button>
+                              </>
+                            )}
+                            <button
+                              className="grant"
+                              onClick={() => control("review")}
+                            >
+                              여기까지 검토
+                            </button>
+                          </>
+                        )}
+                        <button onClick={() => control("cancel")}>
+                          초안 폐기
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {review && (
                   <>
                     <strong>변경안 · 단위 pt</strong>
@@ -319,6 +459,7 @@ export default function OfficePanel(props: Props) {
                 )}
                 <button
                   onClick={() => {
+                    session.current?.dispose();
                     session.current = null;
                     bridge.revoke();
                   }}

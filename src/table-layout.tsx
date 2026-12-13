@@ -3,6 +3,7 @@ import { TextContent } from "./TextContent";
 import { textStyle } from "./text-geometry";
 import { textDirectionStyle } from "./text-direction";
 import {
+  singleLineCellStyle,
   tableCellStyle,
   tableSizes,
   visibleTableCells,
@@ -35,7 +36,21 @@ function measureCellText(measure: HTMLElement, element: SlideElement): number {
     );
     return measure.firstElementChild as HTMLElement;
   };
-  if (!vertical) return Math.max(1, render(0).getBoundingClientRect().height);
+  if (!vertical) {
+    const box = render(0);
+    const natural = Math.max(1, box.getBoundingClientRect().height);
+    const insets = element.textInsets;
+    if (natural <= element.height || !insets) return natural;
+    const fit = singleLineCellStyle(
+      element.height - insets[0] - insets[2], element.fontSize ?? 24, insets,
+    );
+    if (!fit) return natural;
+    // Only accept the compact layout if it actually fits. A longer label
+    // must still grow the row at the full authored margins.
+    for (const child of box.children) Object.assign((child as HTMLElement).style, fit);
+    const compact = box.getBoundingClientRect().height;
+    return compact <= element.height ? compact : natural;
+  }
 
   // For rotated/stacked text, explicit line breaks create columns. Measuring
   // them as ordinary horizontal rows incorrectly makes the table very tall.

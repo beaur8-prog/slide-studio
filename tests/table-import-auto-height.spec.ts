@@ -252,6 +252,7 @@ for (const scenario of cases) {
             el.height,
           ).map((h) => h * 0.75),
           cells: el.table!.cells,
+          insets: style.textInsets ?? Array(4).fill(style.padding),
           opacity:
             el.opacity *
             (style.paragraphs?.[0]?.runs[0]?.opacity ?? style.textOpacity ?? 1),
@@ -282,7 +283,10 @@ for (const scenario of cases) {
         const box = text.parentElement!.getBoundingClientRect(),
           content = range.getBoundingClientRect();
         return text.textContent
-          ? Math.max(box.top - content.top, content.bottom - box.bottom)
+          ? Math.max(
+              box.top - content.top, content.bottom - box.bottom,
+              box.left - content.left, content.right - box.right,
+            )
           : 0;
       });
       return {
@@ -314,6 +318,10 @@ for (const scenario of cases) {
       result.roundTrip!,
     ]) {
       expect(value.cells).toEqual(result.cells);
+      if (scenario.narrow && !scenario.grow) {
+        // A compact label may borrow inset space on screen, never on disk.
+        for (const inset of value.insets) expect(inset * 0.75).toBeCloseTo(3.6, 2);
+      }
       expect(value.opacity).toBeCloseTo(scenario.metadata ? 0.65 : 1);
       expect(value.heightPt).toBeGreaterThanOrEqual(
         scenario.frame * (scenario.scaleY ?? 1),

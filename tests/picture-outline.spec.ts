@@ -318,7 +318,8 @@ test("native picture outline editing, three file saves and PDF preserve independ
       ],
       env,
     });
-    const page = await app.firstWindow();
+    const initial = await app.firstWindow();
+    let page = initial;
     page.setDefaultTimeout(20000);
     await expect(page.locator(".save-indicator")).toHaveText("저장됨");
     await app.evaluate(({ dialog }, source) => {
@@ -336,14 +337,16 @@ test("native picture outline editing, three file saves and PDF preserve independ
           .click();
       }, label);
     const open = async () => {
-      const id = await page
-        .locator(".editable-slide [data-element-id]")
-        .first()
-        .getAttribute("data-element-id");
-      await menu("Open…");
-      await expect(
-        page.locator(".editable-slide [data-element-id]").first(),
-      ).not.toHaveAttribute("data-element-id", id);
+      // Save As transfers ownership of the new path to this editor.
+      // Close it first so Open reads the file rather than focusing its owner.
+      if (page !== initial) {
+        const editor = await app!.browserWindow(page);
+        await Promise.all([page.waitForEvent("close"), editor.evaluate(win => win.close())]);
+      }
+      const [opened] = await Promise.all([app!.waitForEvent("window"), menu("Open…")]);
+      page = opened;
+      page.setDefaultTimeout(20000);
+      await expect(initial.locator('.editable-slide [data-type="image"]')).toHaveCount(0);
       await expect(
         page.locator('.editable-slide [data-type="image"]'),
       ).toHaveCount(4);

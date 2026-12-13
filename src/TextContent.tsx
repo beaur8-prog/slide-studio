@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { textWhiteSpace } from "./text-geometry";
 import { SlideLinks } from "./slide-links";
 import { alphaColor } from "./colors";
 import { useRef, useLayoutEffect } from "react";
@@ -239,6 +240,7 @@ export function TextContent({
               flexShrink: 0,
               fontSize: p.fontSize ?? e.fontSize,
               textAlign: p.align ?? e.align,
+              whiteSpace: textWhiteSpace(e.wrap, p.align ?? e.align),
               lineHeight:
                 p.lineSpacing !== undefined
                   ? `${p.lineSpacing}px`

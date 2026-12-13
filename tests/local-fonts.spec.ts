@@ -8,7 +8,7 @@ const bytes = fs.readFileSync(
 // Test-only fixture: use a bundled OFL font with a Calibri family name to prove
 // that an added face really replaces Carlito; this is NOT a Calibri reference.
 function namedFixture(family: string, weight = 400, italic = false) {
-  const data = Buffer.from(bytes);
+  let data = Buffer.from(bytes);
   for (let i = 0; i < data.readUInt16BE(4); i++) {
     const at = 12 + i * 16,
       tag = data.toString("ascii", at, at + 4),
@@ -18,19 +18,26 @@ function namedFixture(family: string, weight = 400, italic = false) {
       data.writeUInt16BE(italic ? 1 : 0x40, start + 62);
     }
     if (tag !== "name") continue;
-    const storage = start + data.readUInt16BE(start + 4);
-    for (let j = 0; j < data.readUInt16BE(start + 2); j++) {
-      const record = start + 6 + j * 12;
+    // Family, full name and PostScript name share storage in Nanum.
+    // Append a separate family string so the glyph identity stays intact.
+    const text = Buffer.from(family, "utf16le").swap16();
+    const size = data.readUInt32BE(at + 12);
+    const table = Buffer.concat([data.subarray(start, start + size), text]);
+    const offset = (data.length + 3) & ~3;
+    data.writeUInt32BE(offset, at + 8);
+    data.writeUInt32BE(table.length, at + 12);
+    for (let j = 0; j < table.readUInt16BE(2); j++) {
+      const record = 6 + j * 12;
       if (
-        data.readUInt16BE(record) !== 3 ||
-        ![1, 16].includes(data.readUInt16BE(record + 6))
+        table.readUInt16BE(record) !== 3 ||
+        table.readUInt16BE(record + 4) !== 0x409 ||
+        ![1, 16].includes(table.readUInt16BE(record + 6))
       )
         continue;
-      const text = Buffer.from(family, "utf16le").swap16();
-      if (text.length > data.readUInt16BE(record + 8)) continue;
-      text.copy(data, storage + data.readUInt16BE(record + 10));
-      data.writeUInt16BE(text.length, record + 8);
+      table.writeUInt16BE(size - table.readUInt16BE(4), record + 10);
+      table.writeUInt16BE(text.length, record + 8);
     }
+    data = Buffer.concat([data, Buffer.alloc(offset - data.length), table]);
   }
   return data;
 }
@@ -99,9 +106,15 @@ test("added original face replaces Carlito, persists after restart, and removal 
       document.querySelector("#original-font-proof")?.remove();
       const host = document.createElement("div");
       host.id = "original-font-proof";
-      host.style.cssText = `font-family:${fontStack("Calibri")};font-size:32px;font-kerning:none;line-height:1.2;width:350px;position:fixed;right:0;bottom:0;pointer-events:none;z-index:99999;background:white;color:black`;
+      // Model a machine without system Calibri. Keep the application's
+      // registered local face and its real fallback chain in priority order.
+      const stack = fontStack("Calibri");
+      if (!stack.startsWith('"Calibri", ')) throw Error("System face must have priority");
+      const fallback = stack.slice('"Calibri", '.length);
+      host.style.cssText = `font-family:${fallback};font-size:32px;font-kerning:none;line-height:1.2;width:350px;position:fixed;right:0;bottom:0;pointer-events:none;z-index:99999;background:white;color:black`;
       host.textContent = "until min resolution reached";
       document.body.append(host);
+      await document.fonts.load(`32px ${fallback}`, host.textContent);
       await document.fonts.ready;
       const range = document.createRange();
       range.selectNodeContents(host);
@@ -165,6 +178,7 @@ test("added original face replaces Carlito, persists after restart, and removal 
   expect(await render()).toEqual(before);
   expect((await selectedFaces()).join()).toMatch(/Carlito/);
   await page.reload();
+  await expect(page.locator(".save-indicator")).toHaveText("저장됨");
   expect(
     await page.evaluate(async () =>
       (await import("/src/local-fonts.ts")).listLocalFonts(),
@@ -191,7 +205,11 @@ test("fallback metrics cover extended Latin, Greek and Cyrillic consistently", a
       for (const font of ["Calibri", "Calibri Light"]) {
         const el = document.createElement("span");
         el.textContent = text;
-        el.style.cssText = `font-family:${fontStack(font)};font-size:40px;font-weight:400;white-space:pre;display:inline-block;`;
+        // Only the bundled Carlito aliases have the calibrated 98.8% ratio.
+        const alias = `"Slide Studio ${font}"`;
+        if (!fontStack(font).includes(alias)) throw Error("Missing Carlito fallback");
+        await document.fonts.load(`40px ${alias}`, text);
+        el.style.cssText = `font-family:${alias};font-size:40px;font-weight:400;white-space:pre;display:inline-block;`;
         document.body.append(el);
         await document.fonts.ready;
         widths.push(el.getBoundingClientRect().width);
@@ -249,6 +267,7 @@ test("TTC collection registers every face locally with valid standalone checksum
     ["Col Light", 300],
   ]);
   await page.reload();
+  await expect(page.locator(".save-indicator")).toHaveText("저장됨");
   expect(
     await page.evaluate(async () =>
       (await import("/src/local-fonts.ts")).listLocalFonts(),

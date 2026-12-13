@@ -8,6 +8,7 @@ import type {
 } from "react";
 import type { SlideElement, TableCellFormat, TableData } from "./types";
 import { fontStack } from "./text-layout";
+import { textWhiteSpace } from "./text-geometry";
 import { textDirectionStyle } from "./text-direction";
 import { TextContent } from "./TextContent";
 import { tableBorderSegments } from "./table-borders";
@@ -30,6 +31,7 @@ import {
   MAX_TABLE_COLUMNS,
   MAX_TABLE_ROWS,
   resizeTable,
+  singleLineCellStyle,
   tableCellStyle,
   tableElementSize,
   tableSizes,
@@ -108,6 +110,9 @@ export function TableVisual({
               padding,
               padding,
             ];
+            const rowHeight = merge
+              ? heights.slice(r, r + merge.rowSpan).reduce((a, b) => a + b, 0)
+              : heights[r];
             const selected =
               selection &&
               r >= selection.startRow &&
@@ -164,7 +169,7 @@ export function TableVisual({
                     minHeight: 0,
                     flexShrink: 0,
                     overflow: "visible",
-                    whiteSpace: "pre-wrap",
+                    whiteSpace: textWhiteSpace(true, style.align),
                     overflowWrap: "anywhere",
                     ...(style.writingMode !== "horizontal"
                       ? {
@@ -177,7 +182,10 @@ export function TableVisual({
                             ? "center" : style.verticalAlign === "bottom"
                               ? "flex-end" : "flex-start",
                         }
-                      : {}),
+                      : singleLineCellStyle(
+                          rowHeight * element.height / 100 - insets[0] - insets[2] - border * (r === 0 ? 2 : 1),
+                          style.fontSize, insets,
+                        )),
                   }}
                 >
                   {inlineEditing?.row === r && inlineEditing.column === c ? (

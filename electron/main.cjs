@@ -34,8 +34,15 @@ const incoming = new FileOpenRequests();
 let activeWindow;
 let sharedCopy;
 
+// A renderer can disappear before BrowserWindow emits 'closed'. Never
+// dispatch a menu action or route a newly opened file to that stale editor.
+function isLiveEditor(win) {
+  return !win.isDestroyed() && !win.webContents.isDestroyed();
+}
+
 function currentWindow() {
-  return editors.has(activeWindow) ? activeWindow : editors.keys().next().value;
+  if (editors.has(activeWindow) && isLiveEditor(activeWindow)) return activeWindow;
+  for (const win of editors.keys()) if (isLiveEditor(win)) return win;
 }
 
 async function fileKey(filename) {
@@ -46,7 +53,7 @@ async function fileKey(filename) {
 
 function ownerOf(key, except) {
   for (const [win, editor] of editors) {
-    if (win !== except && (editor.key === key || editor.saving === key)) return win;
+    if (win !== except && isLiveEditor(win) && (editor.key === key || editor.saving === key)) return win;
   }
 }
 
@@ -107,7 +114,9 @@ const updates = createStudioUpdater({ app, dialog, shell, Notification, id: 'sli
 });
 updates.onChange(() => {
   installMenu();
-  for (const mainWindow of editors.keys()) mainWindow.webContents.send('slide-studio:update-state', updates.getState());
+  for (const win of editors.keys()) {
+    if (isLiveEditor(win)) win.webContents.send('slide-studio:update-state', updates.getState());
+  }
 });
 if (process.platform === 'win32') app.setAppUserModelId('local.slidestudio.app');
 

@@ -24,11 +24,14 @@ test("Windows slideshow covers the display and restores normal, maximized, and f
   delete env.ELECTRON_RUN_AS_NODE;
   const app = await electron.launch({ args: [harness], env });
   try {
-    const page = await app.firstWindow();
-    await openSample(page);
+    const initial = await app.firstWindow();
+    const page = await openSample(initial, app);
+    await expect(initial.locator(".thumbnail-button")).toHaveCount(1);
+    const editor = await app.browserWindow(page);
+    const id = await editor.evaluate(win => win.id);
     const windowState = () =>
-      app.evaluate(({ BrowserWindow, screen }) => {
-        const win = BrowserWindow.getAllWindows()[0];
+      app.evaluate(({ BrowserWindow, screen }, id) => {
+        const win = BrowserWindow.fromId(id)!;
         const display = screen.getDisplayMatching(win.getBounds());
         return {
           fullscreen: win.isFullScreen(),
@@ -38,7 +41,7 @@ test("Windows slideshow covers the display and restores normal, maximized, and f
           display: display.bounds,
           workArea: display.workArea,
         };
-      });
+      }, id);
     const expectFullscreen = async () => {
       await expect
         .poll(async () => (await windowState()).fullscreen)
@@ -66,16 +69,17 @@ test("Windows slideshow covers the display and restores normal, maximized, and f
         });
     };
     // Editing must also fit the 1024px desktop, before entering a slideshow.
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0];
+    await editor.evaluate(win => {
       win.unmaximize();
+      // Fractional DPI can round the outer window up by a couple of DIPs.
       win.setBounds({ x: 0, y: 0, width: 1024, height: 768 });
+      const overshoot = win.getBounds().width - 1024;
+      if (overshoot > 0) win.setSize(1024 - overshoot, 768);
     });
     await expect
       .poll(async () => (await windowState()).bounds.width)
       .toBeLessThanOrEqual(1024);
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0];
+    await editor.evaluate(win => {
       win.unmaximize();
       win.setBounds({ x: 60, y: 40, width: 1120, height: 760 });
     });
@@ -87,13 +91,13 @@ test("Windows slideshow covers the display and restores normal, maximized, and f
     });
     // Exercise Electron's actual menu -> preload -> renderer route. Ctrl+Enter
     // starts the show in the editor, then advances without restarting it.
-    await app.evaluate(({ BrowserWindow, Menu }) => {
+    await app.evaluate(({ BrowserWindow, Menu }, id) => {
       const item = Menu.getApplicationMenu()
         ?.items.flatMap((entry) => entry.submenu?.items ?? [])
         .find((entry) => entry.accelerator === "CmdOrCtrl+Enter");
       if (!item) throw new Error("Presentation menu item is missing");
-      item.click(item, BrowserWindow.getAllWindows()[0], {} as any);
-    });
+      item.click(item, BrowserWindow.fromId(id)!, {} as any);
+    }, id);
     await expect(page.getByTestId("presentation-view")).toHaveAttribute(
       "aria-label",
       /^발표 슬라이드 2 \//,
@@ -108,9 +112,7 @@ test("Windows slideshow covers the display and restores normal, maximized, and f
       "true",
     );
 
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].maximize(),
-    );
+    await editor.evaluate(win => win.maximize());
     await page.locator(".thumbnail-button").nth(1).click();
     await page
       .getByRole("button", { name: "슬라이드 쇼", exact: true })
@@ -136,9 +138,7 @@ test("Windows slideshow covers the display and restores normal, maximized, and f
       "aria-label",
       /^발표 슬라이드 3 \//,
     );
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].setFullScreen(false),
-    );
+    await editor.evaluate(win => win.setFullScreen(false));
     await expect(page.getByTestId("presentation-view")).toBeHidden();
     await expect(page.locator(".thumbnail-button").nth(2)).toHaveAttribute(
       "aria-current",
@@ -146,9 +146,7 @@ test("Windows slideshow covers the display and restores normal, maximized, and f
     );
 
     // An editor already in fullscreen should remain so after the show ends.
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].setFullScreen(true),
-    );
+    await editor.evaluate(win => win.setFullScreen(true));
     await page.keyboard.press("F5");
     await expectFullscreen();
     await page.keyboard.press("Escape");

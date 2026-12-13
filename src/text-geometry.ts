@@ -57,7 +57,9 @@ export function textStyle(e: SlideElement): CSSProperties {
     textDecoration: "none",
     color: alphaColor(e.color || "#233D35", e.textOpacity),
     textAlign: e.align || "left",
-    whiteSpace: e.wrap === false ? "pre" : "pre-wrap",
+    // pre-wrap lets trailing spaces hang outside the line box. Count them
+    // in the wrap decision so the caret and selection stay inside as well.
+    whiteSpace: e.wrap === false ? "pre" : "break-spaces",
     overflowWrap: e.wrap === false ? "normal" : "break-word",
     wordBreak: e.paragraphs ? "keep-all" : undefined,
     overflow: automaticTextHeight(e) ? "visible" : (e.textOverflow ?? "hidden"),

@@ -473,6 +473,25 @@ export function changeTableAxis(
   return next;
 }
 
+// A fallback font can make a short label just wider than the content box.
+// In a one-line row allow the text to use up to 1/6 em of each side inset,
+// without changing the saved cell margins, the text size or the cell bounds.
+export function singleLineCellStyle(
+  innerHeight: number,
+  fontSize: number,
+  insets: readonly number[],
+) {
+  if (innerHeight < fontSize || innerHeight >= fontSize * 2.4) return;
+  const slack = Math.min(insets[1], insets[3], fontSize / 6);
+  if (slack <= 0) return;
+  return {
+    alignSelf: "center",
+    width: "max-content",
+    minWidth: "100%",
+    maxWidth: `calc(100% + ${slack * 2}px)`,
+  };
+}
+
 export function tableSizes(
   weights: number[] | undefined,
   count: number,

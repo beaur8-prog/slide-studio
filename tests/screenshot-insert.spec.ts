@@ -231,6 +231,7 @@ require(${JSON.stringify(path.resolve("electron/main.cjs"))});
       (globalThis as any).releaseCapture();
     });
     await pending;
+    const beforeForeign = await app.evaluate(() => (globalThis as any).captureCalls.length);
     const foreign = await app.evaluate(async ({ BrowserWindow }, preload) => {
       const other = new BrowserWindow({
         show: false,
@@ -241,14 +242,19 @@ require(${JSON.stringify(path.resolve("electron/main.cjs"))});
           "data:text/html,<p>Untrusted capture requester</p>",
         );
         return await other.webContents.executeJavaScript(
-          "window.desktop.listCaptureSources().then(()=>'accepted', error=>String(error))",
+          "window.desktop.listCaptureSources().then(() => ({ rejected: false }), " +
+          "error => ({ rejected: true, reason: String(error) }))",
         );
       } finally {
         other.destroy();
       }
     }, path.resolve("electron/preload.cjs"));
-    expect(foreign).toContain("only to the editor window");
+    // Capture handlers are scoped to each editor's webContents.ipc.
+    // A foreign window must have no handler and never reach desktopCapturer.
+    expect(foreign.rejected).toBe(true);
+    expect(foreign.reason).toContain("slide-studio:list-capture-sources");
     const calls = await app.evaluate(() => (globalThis as any).captureCalls);
+    expect(calls).toHaveLength(beforeForeign);
     expect(
       calls.some(
         (c: any) =>

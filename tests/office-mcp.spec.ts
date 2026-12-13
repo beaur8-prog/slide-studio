@@ -93,7 +93,27 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       expect(list.pairingCode).toBe(challenge.pairingCode);
       expect(list.documents).toBeUndefined();
       expect((await call("get_capabilities")).status).toBe("approval_required");
-      await page!.locator(".office-mcp-trigger").click();
+      const trigger = page!.locator(".office-mcp-trigger");
+      const panel = page!.locator(".office-mcp-panel");
+      await expect(panel).toBeVisible();
+      await expect(panel.locator("code")).toHaveText(challenge.pairingCode);
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect(trigger.locator(".office-mcp-time")).toHaveText(
+        /^(5:00|4:\d\d)$/,
+      );
+      expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+      expect(
+        (await panel.getByText("읽기 허용").boundingBox())!.height,
+      ).toBeGreaterThanOrEqual(40);
+      if (edit)
+        await page!.screenshot({ path: info.outputPath("pairing.png") });
+      await panel.getByRole("button", { name: "MCP 패널 닫기" }).click();
+      await expect(panel).toBeHidden();
+      expect((await call("get_context")).pairingCode).toBe(
+        challenge.pairingCode,
+      );
+      await expect(panel).toBeHidden();
+      await trigger.click();
       await page!
         .locator(".office-pair")
         .filter({ hasText: challenge.pairingCode })

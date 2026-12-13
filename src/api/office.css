@@ -1,19 +1,39 @@
-.statusbar > .office-mcp-trigger {
-  color: inherit;
-  font-size: 11px;
+.office-shell .statusbar:has(> .office-mcp-trigger) {
+  height: 42px;
+}
+.office-shell .statusbar > button.office-mcp-trigger {
+  flex: none;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 7px;
+  gap: 7px;
+  color: var(--chrome-text);
+  border: 1px solid var(--chrome-secondary);
+  font-size: 14px;
+  font-weight: 650;
   white-space: nowrap;
 }
-.statusbar > .office-mcp-trigger.active {
+.office-shell .statusbar > button.office-mcp-trigger.active {
   color: white;
-  background: #246143;
-  border-radius: 5px;
-  padding: 3px 8px;
+  background: #21664c;
+  border-color: #52aa87;
+}
+.office-shell .statusbar > button.office-mcp-trigger.attention {
+  background: #ffda87;
+  border-color: #ecad36;
+  color: #432b04;
+}
+.office-shell .statusbar > button.office-mcp-trigger:hover {
+  filter: brightness(1.12);
+}
+.office-mcp-time {
+  font-variant-numeric: tabular-nums;
 }
 .office-mcp-panel {
   position: fixed;
-  bottom: 40px;
-  left: 24px;
-  width: min(410px, calc(100vw - 48px));
+  bottom: 52px;
+  left: 12px;
+  width: min(432px, calc(100vw - 24px));
   max-height: 65vh;
   overflow: auto;
   padding: 16px;
@@ -23,19 +43,19 @@
   border-radius: 12px;
   box-shadow: 0 8px 32px #142b2033;
   z-index: 100;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .office-mcp-panel header,
-.office-pair {
+.office-mcp-code {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 5px;
 }
 .office-mcp-panel header strong {
-  font-size: 16px;
+  font-size: 18px;
 }
 .office-mcp-panel p {
   margin: 10px 0;
@@ -52,6 +72,46 @@
 .office-mcp-panel button.grant {
   color: white;
   background: #246143;
+}
+.office-mcp-panel.pairing {
+  border-top: 5px solid #246143;
+  padding: 18px 20px;
+}
+.office-mcp-document {
+  font-weight: 600;
+}
+.office-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.office-mcp-code {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  background: #edf5f0;
+  border-radius: 8px;
+}
+.office-mcp-code code {
+  font-family: Consolas, monospace;
+  font-size: 25px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #144c36;
+  user-select: text;
+}
+.office-mcp-code span,
+.office-mcp-hint {
+  font-size: 13px;
+  color: #455e52;
+  font-variant-numeric: tabular-nums;
+}
+.office-mcp-panel .office-pair button {
+  margin: 0;
+  min-height: 42px;
+  font-size: 15px;
+  font-weight: 600;
 }
 .office-mcp-panel button:hover {
   filter: brightness(0.93);

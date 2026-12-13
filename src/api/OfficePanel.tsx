@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Plug, Link2, Bell } from "lucide-react";
 import { createPortal } from "react-dom";
 import {
   createSlideApi,
@@ -14,7 +15,7 @@ type Connection = {
   type: "state";
   active?: string;
   edit?: boolean;
-  pending: string[];
+  pending: { code: string; expiresAt: number }[];
 };
 export type OfficeBridge = {
   subscribe: (
@@ -52,6 +53,11 @@ function details(e: Review["hunks"][number]["changes"][number]["after"]) {
     .filter(Boolean)
     .join(" · ");
 }
+function remaining(expiresAt: number, now: number) {
+  const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
 export default function OfficePanel(props: Props) {
   const { bridge } = props;
   const host = useRef(props);
@@ -63,13 +69,22 @@ export default function OfficePanel(props: Props) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [review, setReview] = useState<Review>();
+  const [now, setNow] = useState(Date.now);
+  const waiting = !state.active && state.pending.length > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
   useLayoutEffect(() => {
     host.current = props;
   });
   useLayoutEffect(() => {
     let code: string | undefined;
+    let pending: Connection["pending"] = [];
     const unsubscribe = bridge.subscribe((event) => {
       if (event.type === "state") {
+        const released = code && !event.active;
         if (code !== event.active) {
           code = event.active;
           setReview(undefined);
@@ -91,6 +106,27 @@ export default function OfficePanel(props: Props) {
               )
             : null;
         }
+        // Only a new request opens the panel. Repeated calls and state
+        // broadcasts must respect the user's decision to close it.
+        if (!event.active) {
+          if (
+            (released && event.pending.length) ||
+            event.pending.some(
+              (p) => !pending.some((old) => old.code === p.code),
+            )
+          ) {
+            setNow(Date.now());
+            setNotice("");
+            setOpen(true);
+          } else if (pending.length && !event.pending.length) {
+            setNotice(
+              pending.some((p) => Date.now() >= p.expiresAt)
+                ? "연결 코드가 만료되었습니다. Codex에서 다시 요청해 주세요."
+                : "이 창의 연결 요청이 종료되었습니다. 필요한 경우 Codex에서 다시 요청해 주세요.",
+            );
+          }
+        }
+        pending = event.pending;
         setState(event);
       } else if (code && event.code === code && session.current) {
         const result = session.current.call(event.name, event.args);
@@ -114,60 +150,106 @@ export default function OfficePanel(props: Props) {
   return (
     <>
       <button
-        className={"office-mcp-trigger" + (status ? " active" : "")}
-        aria-expanded={open}
+        className={
+          "office-mcp-trigger" +
+          (status ? " active" : "") +
+          (waiting || review ? " attention" : "")
+        }
+        aria-expanded={open && !props.disabled}
         title="이 창의 Office MCP 연결 관리"
         onClick={() => setOpen(!open)}
       >
+        {waiting || review ? (
+          <Bell size={17} aria-hidden />
+        ) : state.active ? (
+          <Link2 size={18} aria-hidden />
+        ) : (
+          <Plug size={18} aria-hidden />
+        )}
         MCP {status}
+        {waiting && (
+          <span className="office-mcp-time">
+            {remaining(state.pending[0].expiresAt, now)}
+          </span>
+        )}
       </button>
       {open &&
         !props.disabled &&
         createPortal(
           <section
+            role="dialog"
             aria-label="Office MCP"
-            className="office-mcp-panel"
+            className={"office-mcp-panel" + (waiting ? " pairing" : "")}
             onKeyDown={(e) => {
               if (e.key === "Escape") setOpen(false);
               e.stopPropagation();
             }}
           >
             <header>
-              <strong>Office MCP</strong>
+              <strong aria-live="polite">
+                {waiting ? "MCP 연결 요청" : "Office MCP"}
+              </strong>
               <button aria-label="MCP 패널 닫기" onClick={() => setOpen(false)}>
                 닫기
               </button>
             </header>
             {!state.active ? (
               <>
-                <p>
-                  AI 도구에서 문서 목록을 요청한 뒤, 표시된 코드가 일치할 때만
-                  이 창을 연결하세요.
-                </p>
-                <p>
-                  현재 장의 내용이 연결한 AI에 전달될 수 있습니다. 편집은
-                  변경안별 승인 후 적용됩니다.
-                </p>
-                {state.pending.map((code) => (
+                {waiting ? (
+                  <>
+                    <p className="office-mcp-document">
+                      {document.title.replace(/ — Slide Studio$/, "")}
+                    </p>
+                    <p>
+                      Codex에 표시된 코드와 일치할 때만 이 창의 연결을
+                      허용하세요.
+                    </p>
+                  </>
+                ) : (
+                  <p role="status">
+                    {notice ||
+                      "대기 중인 연결이 없습니다. Codex에 현재 슬라이드를 읽어 달라고 요청하세요."}
+                  </p>
+                )}
+                {state.pending.map(({ code, expiresAt }) => (
                   <div className="office-pair" key={code}>
-                    <code>{code}</code>
-                    <button onClick={() => bridge.grant(code, false)}>
+                    <div className="office-mcp-code">
+                      <code>{code}</code>
+                      <span>남은 시간 {remaining(expiresAt, now)}</span>
+                    </div>
+                    <button
+                      disabled={expiresAt <= now}
+                      onClick={() => bridge.grant(code, false)}
+                    >
                       읽기 허용
                     </button>
                     <button
                       className="grant"
+                      disabled={expiresAt <= now}
                       onClick={() => bridge.grant(code, true)}
                     >
                       편집 허용
                     </button>
                   </div>
                 ))}
+                {waiting && (
+                  <p className="office-mcp-hint">
+                    읽기를 허용하면 현재 장의 내용이 전달됩니다. 편집을 허용해도
+                    변경안은 따로 승인해야 합니다.
+                  </p>
+                )}
               </>
             ) : (
               <>
                 <p>
                   {status} · <code>{state.active}</code>
                 </p>
+                {state.pending.length > 0 && (
+                  <p>
+                    다른 연결 요청이 있습니다. 이 창에 새로 연결하려면 기존
+                    연결을 먼저 해제하세요.
+                  </p>
+                )}
                 {notice && <p>{notice}</p>}
                 {review && (
                   <>

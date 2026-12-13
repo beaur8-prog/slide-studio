@@ -23,7 +23,9 @@ function createOfficeBridge() {
         type: "state",
         active: active?.code,
         edit: active?.edit,
-        pending: [...peers.values()].filter((p) => !p.win).map((p) => p.code),
+        pending: [...peers.values()]
+          .filter((p) => !p.win)
+          .map(({ code, expiresAt }) => ({ code, expiresAt })),
       });
     }
   }
@@ -61,10 +63,11 @@ function createOfficeBridge() {
             if (message.secret !== secret || peers.size >= 8)
               return socket.destroy();
             const code = randomBytes(5).toString("hex").toUpperCase();
-            peer = { socket, code };
+            const timeout = 5 * 60_000;
+            peer = { socket, code, expiresAt: Date.now() + timeout };
             peers.set(code, peer);
             socket.setTimeout(0);
-            peer.timer = setTimeout(() => revoke(peer), 120000);
+            peer.timer = setTimeout(() => revoke(peer), timeout);
             broadcast();
             continue;
           }
@@ -82,7 +85,7 @@ function createOfficeBridge() {
                   error: "APPROVAL_REQUIRED",
                   pairingCode: peer.code,
                   message:
-                    "Slide Studio 하단 MCP에서 이 코드와 일치하는 연결을 허용하세요.",
+                    "Slide Studio 연결 창에서 코드를 확인하세요. 창을 닫았다면 왼쪽 아래 MCP 연결 요청을 누르세요.",
                 },
               }) + "\n",
             );
@@ -132,6 +135,7 @@ function createOfficeBridge() {
     listen("office-grant", (code, edit) => {
       const peer = peers.get(code);
       if (!peer || peer.win || active() || typeof edit !== "boolean") return;
+      if (Date.now() >= peer.expiresAt) return revoke(peer);
       clearTimeout(peer.timer);
       peer.win = win;
       peer.edit = edit;

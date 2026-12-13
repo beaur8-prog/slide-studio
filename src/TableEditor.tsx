@@ -8,6 +8,7 @@ import type {
 } from "react";
 import type { SlideElement, TableCellFormat, TableData } from "./types";
 import { fontStack } from "./text-layout";
+import { textWhiteSpace } from "./text-geometry";
 import { textDirectionStyle } from "./text-direction";
 import { TextContent } from "./TextContent";
 import { tableBorderSegments } from "./table-borders";
@@ -168,7 +169,7 @@ export function TableVisual({
                     minHeight: 0,
                     flexShrink: 0,
                     overflow: "visible",
-                    whiteSpace: "break-spaces",
+                    whiteSpace: textWhiteSpace(true, style.align),
                     overflowWrap: "anywhere",
                     ...(style.writingMode !== "horizontal"
                       ? {

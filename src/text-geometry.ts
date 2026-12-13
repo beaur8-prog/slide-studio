@@ -38,6 +38,12 @@ export function automaticTextHeight(e: SlideElement) {
   );
 }
 
+// Preserve trailing spaces inside wrapped text boxes. Justification must
+// instead distribute free space up to the last visible glyph on each line.
+export function textWhiteSpace(wrap: boolean | undefined, align: SlideElement["align"]) {
+  return wrap === false ? "pre" : align === "justify" ? "pre-wrap" : "break-spaces";
+}
+
 export function textStyle(e: SlideElement): CSSProperties {
   return {
     fontFamily: fontStack(e.fontFamily, e.bold),
@@ -57,9 +63,7 @@ export function textStyle(e: SlideElement): CSSProperties {
     textDecoration: "none",
     color: alphaColor(e.color || "#233D35", e.textOpacity),
     textAlign: e.align || "left",
-    // pre-wrap lets trailing spaces hang outside the line box. Count them
-    // in the wrap decision so the caret and selection stay inside as well.
-    whiteSpace: e.wrap === false ? "pre" : "break-spaces",
+    whiteSpace: textWhiteSpace(e.wrap, e.align),
     overflowWrap: e.wrap === false ? "normal" : "break-word",
     wordBreak: e.paragraphs ? "keep-all" : undefined,
     overflow: automaticTextHeight(e) ? "visible" : (e.textOverflow ?? "hidden"),

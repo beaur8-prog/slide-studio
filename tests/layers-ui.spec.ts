@@ -57,6 +57,8 @@ async function seed(page: Page) {
     await saveAutosave(deck);
   });
   await page.reload();
+  // The page load event can precede restoration of the saved editing session.
+  await expect(canvasItem(page, "a")).toBeVisible();
   await page.keyboard.press("Alt+F10");
   await expect(page.getByRole("tree", { name: "슬라이드 개체" })).toBeVisible();
 }

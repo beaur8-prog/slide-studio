@@ -1,5 +1,7 @@
 # Slide Studio
 
+Windows용 [Office MCP 연결과 개발 시험](mcp/README.md)에서 문서별 권한, 변경안 검토, 지원 연산과 실행 방법을 확인할 수 있습니다.
+
 Mac, Windows와 Linux에서 독립적으로 실행하는 프레젠테이션 편집 앱입니다. PowerPoint의 공개 사용법에 나오는 리본, 슬라이드 목록, 개체 편집과 발표 흐름을 참고해 새로 구현했습니다. Microsoft PowerPoint 원본이나 원본 소스를 복원한 제품은 아닙니다.
 
 개발 소스에는 **Android에서만 켜지는 보기·터치 UI**를 추가했습니다. 큰 페이지 탐색 버튼, 확대·스와이프, 검색·노트, 터치 발표 도구와 기본 편집을 제공합니다. 기존 데스크톱 UI는 유지하며, Android 설치 패키지와 실제 기기·외부 화면 연결은 별도 작업입니다. [Android 구현과 검증 범위](qa/ANDROID-UI-IMPLEMENTATION-2026-11-07.md)를 참고하세요.

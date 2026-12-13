@@ -30,6 +30,7 @@ const CHROME_THEMES = {
 };
 
 const editors = new Map();
+const officeBridge = require('./office-bridge.cjs').createOfficeBridge();
 const incoming = new FileOpenRequests();
 let activeWindow;
 let sharedCopy;
@@ -410,6 +411,7 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
         handler(...args);
       });
     }
+    officeBridge.attach(mainWindow, listen);
     ipcMain.handle('slide-studio:new-window', (event, layout) => {
       requireTrustedSender(event);
       if (!['title','content','two-column','blank','sample'].includes(layout)) throw new Error('Invalid layout');
@@ -819,6 +821,7 @@ if (!app.requestSingleInstanceLock()) {
       copyright: 'An independent presentation editor. Not affiliated with Microsoft.',
     });
     hardenSession();
+    officeBridge.start(app.getPath('userData'));
     installMenu();
     try {
       for (const id of recoveryIds()) void createWindow({ id, recover: true });

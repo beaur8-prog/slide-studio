@@ -4,6 +4,17 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', Object.freeze({
   platform: process.platform,
+  office: process.platform !== 'win32' ? undefined : Object.freeze({
+    subscribe(callback) {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('slide-studio:office', listener);
+      ipcRenderer.send('slide-studio:office-state');
+      return () => ipcRenderer.removeListener('slide-studio:office', listener);
+    },
+    grant: (code, edit) => ipcRenderer.send('slide-studio:office-grant',code,edit),
+    revoke: () => ipcRenderer.send('slide-studio:office-revoke'),
+    reply: (code,id,result) => ipcRenderer.send('slide-studio:office-reply',code,id,result),
+  }),
   windowSessionId: (process.argv || []).find(arg => arg.startsWith('--slide-studio-window-session='))?.split('=')[1],
   initialLayout: (process.argv || []).find(arg => arg.startsWith('--slide-layout='))?.split('=')[1],
   recovering: (process.argv || []).includes('--slide-recover'),

@@ -1,0 +1,65 @@
+# Slide Studio와 Office MCP 연결
+
+이 브랜치에는 Windows 데스크톱용 편집 API와 별도로 실행하는 표준 입출력(stdio) MCP 서버가 함께 들어 있다. 서버는 설치판에 포함되지 않는다. 앱은 호스트가 없어도 독립적으로 열린다. 다른 앱의 구현이나 상위 폴더를 참조하지 않는다.
+
+## 시작하기
+
+Node.js 24 LTS와 Windows에서 저장소 루트의 의존성을 설치하고 로컬 앱을 실행한다. 서버에서 TypeScript 계약을 직접 읽으므로 개발 의존성이 필요하다. 기존 설치판이 열려 있다면 먼저 문서를 저장하고 닫는다.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd start
+```
+
+별도 PowerShell에서 같은 저장소로 이동한다. 아래 명령은 이번 Codex CLI 실행에만 서버를 등록한다. 일반 설정 파일은 바뀌지 않는다.
+
+```powershell
+$node = (Get-Command node.exe).Source.Replace('\','/')
+$server = (Resolve-Path .\mcp\server.mjs).Path.Replace('\','/')
+codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$server']"
+```
+
+다른 MCP 호스트도 실행 파일을 `node.exe`, 첫 인자를 `mcp/server.mjs`의 절대 경로로 설정한다. 기본 앱 프로필은 `%APPDATA%\Slide Studio`다. 다른 프로필로 실행하는 시험에만 `SLIDE_STUDIO_PROFILE`을 앱의 `--user-data-dir`과 맞춘다.
+
+1. 호스트에 “Slide Studio에서 지금 보고 있는 장이 몇 번째야?”라고 요청한다. 첫 `office_list_documents` 호출에는 `APPROVAL_REQUIRED`와 일회용 코드가 돌아온다.
+2. 원하는 창 하단의 **MCP 연결 요청**을 누르고 코드가 일치하면 **읽기 허용**이나 **편집 허용**을 선택한다. 2분이 지나면 새 코드가 필요하다. 다른 창의 이름이나 경로는 호스트에 전달되지 않는다.
+3. 호스트에 조회를 계속하도록 요청한다. 편집 권한을 주었다면 빈 장에 “제목을 ‘분기별 실적’으로 넣어 줘”라고 요청한다. 앱에서 변경안을 확인하고 **변경 승인**을 누른다. 호스트가 대기 중이면 승인을 알린다. **변경 거절**로 취소할 수도 있다.
+4. 제목을 선택하고 “선택한 상자의 글자를 32pt로 바꿔 줘”라고 요청한다. 사용자가 승인한 뒤 호스트가 반영을 요청해야 편집기에 변경이 나타난다. 파일 저장은 앱에서 한다.
+5. **MCP → 연결 해제**로 권한을 회수한다. 연결이 끊기거나 문서를 교체하면 기존 핸들과 대기 중인 변경안이 만료된다.
+
+## 지원 범위
+
+계약 버전은 `1.0`이다. 한 연결에서 사용자가 허용한 편집 창 하나의 현재 장을 다룬다. 현재 장을 바꾸면 다시 조회한다. 선택을 근거로 대상을 지정할 수 있다. 여러 창의 맥락 추론, 자동 적용, 화면 캡처, 파일 조작, 발표자 화면 제어는 제공하지 않는다. 문서에서 읽은 텍스트는 데이터로 취급한다.
+
+| 순서 | MCP 도구 | 사용 조건 |
+|---|---|---|
+| 발견 | `office_list_documents`, `office_get_capabilities` | 연결한 문서와 권한, 단위, 한도를 확인한다. |
+| 화면 | `office_get_context`, `office_get_view` | 현재 장의 ID, 실제 순번, 보이는 장 중 순번, 선택 ID, 보기 버전과 문서 버전을 확인한다. |
+| 지정 | `office_resolve_target` | `documentId`, `slideId`, `viewId`와 `reference` 또는 `target` 역할을 보낸다. 새 지정은 이전 대상 핸들을 대체한다. |
+| 읽기 | `office_read_document`, `office_measure_layout` | `documentId`, `viewId`, `targetId`, `baseRevision`을 전달한다. 개체는 기본 20개씩 읽으며 숨긴 개체와 노트는 제외한다. |
+| 검토 | `office_plan_edits`, `office_get_diff` | 같은 네 값과 `operations`를 전달한다. 대상 지정부터 5분 이내에 검토와 반영을 완료한다. 한 번에 한 변경안만 검토한다. |
+| 반영 | `office_commit_plan` | `planId`, 검토한 묶음의 `hunkIds`, 고유한 `requestId`를 보낸다. 반영은 실행 취소 한 번에 해당한다. |
+| 복원 | `office_undo_change` | `documentId`, 마지막 `changeId`, 새 `requestId`를 전달한다. 이후 직접 입력이 있으면 `UNDO_BLOCKED`가 반환된다. |
+
+[입력 계약](../src/api/contract.ts)과 [연산 코드](../src/api/edit.ts)를 기준으로 한다. 위치·길이·글자 크기는 pt 단위다. 좌표 원점은 장의 왼쪽 위다.
+
+- `slides.insertSlide`는 기준 장 앞이나 뒤에 blank, title, content, two-column 레이아웃 중 하나를 삽입한다. `position`은 `before` 또는 `after`이며 기본값은 `after`다.
+- `slides.addText`, `slides.addShape`로 편집 가능한 텍스트 상자 또는 단색 사각형을 만든다.
+- `slides.replaceText`, `slides.formatRuns`는 기대 문구가 일치해야 한다. 단순 텍스트 교체와 상자 전체 글자 크기 지정을 지원한다. 보존이 어려운 복합 문구 교체와 동적 필드 편집은 거부한다.
+- `slides.setBounds`로 상자나 도형의 위치와 크기를 정한다. `slides.align`은 기준 개체에 맞춘다. `slides.distribute`는 양 끝을 유지하고 세 개 이상 개체의 간격을 맞춘다. `keepEndpoints`를 `false`로 지정하면 장 전체에 걸쳐 배치한다.
+- 50개 이하 연산을 한 묶음으로 검토한다. 한 항목이 잘못되면 전체를 보류한다. 잠금·그룹 제약이 있는 개체는 수정하지 않는다. 새 겹침은 회전된 외접 사각형 기준 경고다. 폰트 로딩 중이거나 확인하기 어려운 조판은 넘침 검사에서 `unknown`으로 표시한다.
+- 조회 이후 선택·장 또는 버전이 바뀌면 다시 조회한다. 연결이 끊긴 시점의 결과가 불확실하면 문서를 먼저 확인한다. 같은 연결에서 동일한 반영·취소 요청을 재전송하면 기존 결과를 돌려준다. 다른 요청에 같은 ID를 쓰면 거부한다.
+
+## 재현 시험
+
+빌드 후 저장소에서 실행한다. 네이티브 시험은 창 두 개와 별도 프로필을 사용한다. 실제 Codex 호스트 시험은 `codex app-server`의 도구 호출 인터페이스를 사용한다. 임시 설정과 고정된 인자를 사용하므로 모델의 자연어 해석 품질은 평가하지 않는다.
+
+```powershell
+npm.cmd test -- tests/slide-api.spec.ts tests/office-mcp.spec.ts
+$env:SLIDE_TEST_HOST = 'codex'
+try { npm.cmd test -- tests/office-mcp.spec.ts } finally { Remove-Item Env:SLIDE_TEST_HOST }
+```
+
+- [편집기·API 대조](../tests/slide-api.spec.ts)에서 모델, 실제 리본 조작, 경계, 실행 취소와 PPTX 왕복을 확인한다.
+- [네이티브 시연](../tests/office-mcp.spec.ts)에서 승인 전 비공개, 두 창 분리, 변경안 거절과 승인, 직접 편집, 재시도, 권한 회수, 연결 해제 후 저장과 다시 열기를 확인한다.

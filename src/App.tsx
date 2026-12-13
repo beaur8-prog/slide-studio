@@ -1,4 +1,5 @@
 import "./android-native";
+import { lazy, Suspense } from "react";
 import {
   recordTextUndo,
   textUndoCheckpoints,
@@ -436,6 +437,8 @@ function LibraryContents({
   );
 }
 
+const OfficePanel = lazy(() => import("./api/OfficePanel"));
+
 export default function App() {
   const androidTablet = useAndroidTabletEditor();
   const androidPhoneEditor = androidRuntime && !androidTablet;
@@ -483,6 +486,10 @@ export default function App() {
   // begin with the authored document, not that lazily resolved view.
   const documentRef = useRef(history.present);
   documentRef.current = history.present;
+  // Session identity is independent of Deck.id (also preserved by save-as).
+  const [officeEpoch, setOfficeEpoch] = useState(0);
+  const officeRevision = useRef(0);
+  useLayoutEffect(() => { officeRevision.current++; }, [history.present]);
   const [activeId, setActiveId] = useState(deck.slides[0].id);
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
@@ -1113,6 +1120,8 @@ export default function App() {
     setMenu(null);
   };
   const replaceDeck = (next: Deck, videos?: DeferredVideos) => {
+    window.desktop?.office?.revoke();
+    setOfficeEpoch(value => value + 1);
     setIncludeHidden(false);
     setDeferredVideos(videos);
     // A file dialog/import started in the editor can finish after a show starts.
@@ -6205,6 +6214,19 @@ export default function App() {
           </aside>
         </main>
         <footer className="statusbar">
+          {window.desktop?.office && <Suspense fallback={null}><OfficePanel key={officeEpoch} bridge={window.desktop.office}
+            disabled={!!(busy || modal || presenting || pendingInk || printRendering)}
+            read={() => ({
+              deck: history.present, display: deck, previous: history.past.at(-1), activeId, selected,
+              viewEpoch: clipboardContext.current, revision: officeRevision.current,
+              busy: !!(busy || modal || presentationActive.current || pendingInk || editing ||
+                transaction.current || openingFile.current || savingPptx.current ||
+                printing.current || cropImage || sorter || !mutationAllowed.current ||
+                document.activeElement?.matches("input,textarea,[contenteditable=true]")),
+            })}
+            commit={(base, next) => flushSync(() => commit(d => d === base ? next : d))}
+            undo={() => flushSync(undo)}
+          /></Suspense>}
           <span>
             슬라이드 {activeIndex + 1} / {deck.slides.length}
           </span>

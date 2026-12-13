@@ -4,6 +4,7 @@ import type { AppUpdateState } from "./updates";
 declare global {
   interface Window {
     desktop?: {
+      office?: import("./api/OfficePanel").OfficeBridge;
       readonly platform?: string;
       readonly windowSessionId?: string;
       readonly initialLayout?: string;

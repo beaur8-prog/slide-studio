@@ -7,6 +7,7 @@ const { randomUUID, randomBytes } = require("node:crypto");
 // Rendezvous lives under the current profile. No TCP listener, no persistent
 // authorization. Knowing the endpoint alone never grants access to a deck.
 function createOfficeBridge() {
+  const { version, buildRevision } = require("../package.json");
   const peers = new Map();
   const windows = new Set();
   const secret = randomBytes(32).toString("hex");
@@ -88,6 +89,9 @@ function createOfficeBridge() {
             continue;
           }
           peer.request = message.id;
+          peer.includeBuild =
+            message.name === "office_get_context" ||
+            message.name === "office_get_capabilities";
           send(peer.win, {
             type: "call",
             code: peer.code,
@@ -144,6 +148,9 @@ function createOfficeBridge() {
       )
         return;
       peer.request = undefined;
+      if (peer.includeBuild && result && !result.error) {
+        result = { ...result, appVersion: version, buildRevision };
+      }
       peer.socket.write(JSON.stringify({ id, result }) + "\n");
     });
     win.webContents.on(

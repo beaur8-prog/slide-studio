@@ -116,7 +116,9 @@ async function packageWindows() {
     const source = path.join(work, 'app-source');
     await fs.mkdir(source);
     for (const directory of ['dist', 'electron']) await fs.cp(path.join(root, directory), path.join(source, directory), { recursive: true });
+    const revision = require('node:child_process').spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true });
     await fs.writeFile(path.join(source, 'package.json'), JSON.stringify({
+      buildRevision: revision.status === 0 ? revision.stdout.trim() : undefined,
       name: manifest.name, version: manifest.version, description: manifest.description,
       author: manifest.author, main: 'electron/main.cjs',
     }, null, 2));

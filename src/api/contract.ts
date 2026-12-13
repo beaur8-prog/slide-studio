@@ -118,7 +118,7 @@ export const descriptions: Record<Tool, string> = {
   office_get_capabilities:
     "Supported operations, units and permissions for this connection.",
   office_get_context:
-    "Get current document, slide, revision, selected shape IDs and viewId. Do not guess a target.",
+    "Get the current document, slide, revision, selected shape IDs and viewId. On approval_required show the pairingCode to the user, wait for approval in Slide Studio, then retry. Do not guess a target.",
   office_get_view:
     "Get current editor slide, size and selection without navigating.",
   office_resolve_target:

@@ -22,11 +22,17 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 
 다른 MCP 호스트도 실행 파일을 `node.exe`, 첫 인자를 `mcp/server.mjs`의 절대 경로로 설정한다. 기본 앱 프로필은 `%APPDATA%\Slide Studio`다. 다른 프로필로 실행하는 시험에만 `SLIDE_STUDIO_PROFILE`을 앱의 `--user-data-dir`과 맞춘다.
 
-1. 호스트에 “Slide Studio에서 지금 보고 있는 장이 몇 번째야?”라고 요청한다. 첫 `office_list_documents` 호출에는 `APPROVAL_REQUIRED`와 일회용 코드가 돌아온다.
+1. 호스트에 “Slide Studio에서 지금 보고 있는 장이 몇 번째야?”라고 요청한다. 연결 전 `office_get_context`, `office_list_documents`, `office_get_capabilities`는 `status` 값으로 `approval_required`와 일회용 코드를 돌려준다. 코드를 사용자에게 보여 주고 승인 후 같은 도구를 다시 호출한다.
 2. 원하는 창 하단의 **MCP 연결 요청**을 누르고 코드가 일치하면 **읽기 허용**이나 **편집 허용**을 선택한다. 2분이 지나면 새 코드가 필요하다. 다른 창의 이름이나 경로는 호스트에 전달되지 않는다.
 3. 호스트에 조회를 계속하도록 요청한다. 편집 권한을 주었다면 빈 장에 “제목을 ‘분기별 실적’으로 넣어 줘”라고 요청한다. 앱에서 변경안을 확인하고 **변경 승인**을 누른다. 호스트가 대기 중이면 승인을 알린다. **변경 거절**로 취소할 수도 있다.
 4. 제목을 선택하고 “선택한 상자의 글자를 32pt로 바꿔 줘”라고 요청한다. 사용자가 승인한 뒤 호스트가 반영을 요청해야 편집기에 변경이 나타난다. 파일 저장은 앱에서 한다.
 5. **MCP → 연결 해제**로 권한을 회수한다. 연결이 끊기거나 문서를 교체하면 기존 핸들과 대기 중인 변경안이 만료된다.
+
+## 연결 문제 확인
+
+- `APP_UNAVAILABLE`이면 지금 문서가 열린 창 하단의 **MCP** 버튼부터 확인한다. Windows에서 PPTX를 더블클릭하면 이전 설치판이 실행될 수 있다. 일반 설치판과 MCP 지원판은 버전 번호가 같을 수 있다. 이미 같은 프로필의 창이 열려 있으면 새 앱을 시작해도 기존 프로세스가 요청을 받는다.
+- 버튼이 있는데 연결되지 않으면 앱의 프로필과 서버의 `SLIDE_STUDIO_PROFILE`이 일치하는지 확인한다. 프로필 안의 `office-mcp.json`은 연결 비밀을 포함하므로 공유하지 않는다.
+- 승인 후 `office_get_context`와 `office_get_capabilities`에서 앱 버전 `appVersion`을 확인한다. Git에서 만든 Windows 패키지는 `buildRevision`으로 빌드에 사용한 커밋을 확인할 수 있다.
 
 ## 지원 범위
 

@@ -60,6 +60,7 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       ? await alternate.call(name, args)
       : await client.callTool({ name, arguments: args });
     const value = reply.structuredContent ?? JSON.parse(reply.content[0].text);
+    if (value.status === "approval_required") expect(reply.isError).toBeFalsy();
     expect(
       value.error,
       name + " " + JSON.stringify(value).slice(0, 260),
@@ -84,8 +85,14 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
       timeout: 20000,
     });
     const pair = async (edit = true) => {
-      const challenge = await call("list_documents", {}, "APPROVAL_REQUIRED");
-      expect(challenge.documents).toBeUndefined();
+      const challenge = await call("get_context");
+      expect(challenge.status).toBe("approval_required");
+      expect(challenge.pairingCode).toMatch(/^[A-F0-9]{10}$/);
+      expect(challenge.documentId).toBeUndefined();
+      const list = await call("list_documents");
+      expect(list.pairingCode).toBe(challenge.pairingCode);
+      expect(list.documents).toBeUndefined();
+      expect((await call("get_capabilities")).status).toBe("approval_required");
       await page!.locator(".office-mcp-trigger").click();
       await page!
         .locator(".office-pair")
@@ -101,6 +108,10 @@ test("MCP paired editor: review, edit, user input, undo and real PPTX roundtrip"
     const initial = await call("get_context");
     const { slideId, documentId } = initial;
     expect(initial.ordinal).toBe(1);
+    expect(initial.appVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    if (process.env.SLIDE_TEST_REVISION) {
+      expect(initial.buildRevision).toBe(process.env.SLIDE_TEST_REVISION);
+    }
     expect(initial.selectedShapeIds).toEqual([]);
     expect((await call("get_capabilities")).operations).toHaveLength(8);
     await call("get_view", { documentId: "other" }, "DOCUMENT_GONE");

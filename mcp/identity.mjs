@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 
 // Enabled only in the explicitly configured Codex server. A generic MCP
 // launch without this setting retains single-use pairing.
-async function clientKey(file) {
+export async function clientKey(file) {
   try {
     return createPrivateKey(await readFile(file));
   } catch (e) {
@@ -39,10 +39,11 @@ export async function identify(socket, info) {
   await new Promise((resolve, reject) => {
     let buffer = "";
     const timer = setTimeout(() => socket.destroy(), 5000);
-    const lost = () => {
+    const lost = (err) => {
       clearTimeout(timer);
-      reject(Error("identity handshake failed"));
+      reject(err instanceof Error ? err : Error("identity handshake failed"));
     };
+    socket.once("error", lost);
     const data = (chunk) => {
       buffer += chunk;
       if (buffer.length > 256) return socket.destroy();
@@ -58,6 +59,7 @@ export async function identify(socket, info) {
         clearTimeout(timer);
         socket.off("data", data);
         socket.off("close", lost);
+        socket.off("error", lost);
         socket.write(JSON.stringify({ key, proof }) + "\n");
         resolve();
       } catch {

@@ -125,6 +125,8 @@ const artwork = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("shape"),
     ...bounds,
+    widthPt: z.number().min(1).max(75000),
+    heightPt: z.number().min(1).max(75000),
     shape: z.enum(["rect", "ellipse", "roundRect", "triangle", "arrow"]),
     fill: color,
     stroke: color.optional(),
@@ -135,7 +137,7 @@ const newPage = z.union([
   z.strictObject({
     layout: z.literal("blank"),
     background: color.optional(),
-    elements: z.array(artwork).min(1).max(100),
+    elements: z.array(artwork).min(1).max(200),
   }),
 ]);
 export const schemas = {
@@ -227,7 +229,7 @@ export const schemas = {
 export type Tool = keyof typeof schemas;
 export const descriptions: Record<Tool, string> = {
   office_create_presentation:
-    "For a NEW Slide Studio presentation, call once with the WHOLE deck (1-30 slides), a name and a unique requestId (reuse on retry). Opens its own blank window, draws every slide without page approvals and leaves an editable unsaved deck. Requires an edit connection. Use title/body, two-column with right, table or chart, or layout=blank and positioned text/shapes in 960 x 540 pt. No changes to existing presentations.",
+    "For NEW presentations call this FIRST, directly with all 1-30 slides, name and unique requestId (reuse on retry). Do not ask to open the app or pair an existing document. Registered Codex launches Slide Studio and creates an editable unsaved deck in a new window. Use title/body, two-column with right, table or chart, or layout=blank with up to 200 elements in 960 x 540 pt. Minimum width/height: shape 1 pt, text 6 pt. Preserve artwork on retry. Existing presentations stay unchanged.",
   office_connect_document:
     "Request a separate pairing code for an additional window only at user request. Do not grant yourself. Retry after the user approves.",
   office_get_outline:
@@ -252,7 +254,7 @@ export const descriptions: Record<Tool, string> = {
     "Use latest version. Pause before revising a 1-based draft index with a replacement slide. Review converts completed slides only into a plan requiring user approval in the app.",
   office_cancel_job: "Discard uncommitted preview and invalidate its approval.",
   office_list_documents:
-    "List only explicitly authorized windows with focus and selection context. Start here. For more windows use office_connect_document. If pairing is pending show the user the code. Never grant yourself.",
+    "List authorized windows for existing documents only. For NEW presentations skip this and call office_create_presentation directly. For more windows use office_connect_document. If pairing is pending show the user the code. Never grant yourself.",
   office_get_capabilities:
     "Supported operations, units and permissions for this connection.",
   office_get_context:

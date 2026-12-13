@@ -48,6 +48,16 @@ function trustStore(dir) {
       record = value;
   } catch {}
   return {
+    canCreate(key) {
+      try {
+        const value = JSON.parse(
+          fs.readFileSync(path.join(dir, "office-creator.json"), "utf8"),
+        );
+        return value.version === 1 && value.key === key;
+      } catch {
+        return false;
+      }
+    },
     get current() {
       return record;
     },

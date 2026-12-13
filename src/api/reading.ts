@@ -131,7 +131,7 @@ function csvCell(s: string) {
 }
 function quality(deck: Deck, s: Slide) {
   const all = inOrder(s),
-    items = all.slice(0, 100);
+    items = all.slice(0, 200);
   const issues = items.flatMap((e, i) => {
     const m = measure(deck, e);
     const a = artworkBounds(e);

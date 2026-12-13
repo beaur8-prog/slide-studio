@@ -821,7 +821,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', (_event, argv, workingDirectory) => {
     incoming.addArguments(argv, workingDirectory);
     if (incoming.size) void openIncoming();
-    else void createWindow();
+    else if (!argv.includes('--office-create')) void createWindow();
   });
   app.whenReady().then(async () => {
     // A direct Electron/QA launch does not inherit the packaged app's ICNS.
@@ -839,7 +839,10 @@ if (!app.requestSingleInstanceLock()) {
       for (const id of recoveryIds()) void createWindow({ id, recover: true });
     } catch (error) { console.error('Could not read recovery markers', error); }
     await openIncoming();
-    if (!editors.size) await createWindow();
+    if (!editors.size && process.platform === 'win32' && process.argv.includes('--office-create')) {
+      // The authorized create request opens its own editor. Don't leave an empty first window.
+      setTimeout(() => { if (!editors.size) app.quit(); }, 30000).unref();
+    } else if (!editors.size) await createWindow();
     await updates.start();
     app.on('activate', () => { if (!editors.size) void createWindow(); });
   });

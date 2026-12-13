@@ -46,7 +46,11 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 
 ## 새 프레젠테이션 자동 작성
 
-“Slide Studio에서 15장짜리 발표자료를 새로 만들어 줘”라는 요청에는 `office_create_presentation`을 한 번 호출한다. 모든 장을 `slides` 배열로 보내면 앱에서 별도 빈 편집 창을 열고 순서대로 그린다. 새 문서에는 장별 승인, 다음 장 버튼, 최종 반영 승인이 필요 없다. 세션에 편집 권한이 없으면 먼저 연결을 요청한다.
+“Slide Studio에서 15장짜리 발표자료를 새로 만들어 줘”라는 요청에는 `office_create_presentation`을 한 번 호출한다. 모든 장을 `slides` 배열로 보내면 앱에서 별도 빈 편집 창을 열고 순서대로 그린다. 새 문서에는 장별 승인, 다음 장 버튼, 최종 반영 승인이 필요 없다. 등록된 Codex는 기존 문서 목록이나 현재 선택을 먼저 조회하지 않는다. Windows에서 앱이 꺼져 있으면 자동으로 실행하고 요청한 새 창 하나만 연다.
+
+새 문서 작성 전용 등록은 설치 시 해당 Windows 계정에서 한 번만 한다. 서버와 같은 `SLIDE_STUDIO_CODEX_KEY`와 `SLIDE_STUDIO_PROFILE` 환경 변수를 설정하고 `node mcp/register-creator.mjs --register`를 실행한다. 프로필에 `office-creator.json`으로 공개 키만 저장한다. 등록을 해제하려면 `node mcp/register-creator.mjs --remove`를 실행하고 연결을 종료한다. 별도 설치 경로는 `SLIDE_STUDIO_EXE`로 지정한다.
+
+이 모드에서는 같은 연결이 만든 창만 조회할 수 있다. 다른 창을 읽으려면 별도로 연결한다. 기존에 기억한 읽기 전용 권한이 있으면 그 권한이 우선한다. 등록하지 않은 호스트는 기존 연결 승인을 사용한다.
 
 ```json
 {
@@ -63,7 +67,7 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 ```
 
 - 새 요청마다 `requestId`를 다르게 지정한다. 같은 연결에서 동일한 요청을 재시도할 때는 같은 값을 사용한다. 사용자 파일 경로나 기존 문서 ID는 받지 않는다.
-- 한 요청에 1~30장을 보낸다. `title`·`body`, 2단, 표, 차트 또는 960 × 540pt의 `blank` 레이아웃을 사용한다. `blank`에는 편집 가능한 텍스트와 도형을 최대 100개까지 위치와 함께 지정할 수 있다.
+- 한 요청에 1~30장을 보낸다. `title`·`body`, 2단, 표, 차트 또는 960 × 540pt의 `blank` 레이아웃을 사용한다. `blank`에는 편집 가능한 텍스트와 도형을 최대 200개까지 위치와 함께 지정할 수 있다. 너비와 높이의 최솟값은 도형 1pt, 텍스트 6pt다. 잘못된 요청은 `issues`에 오류 위치를 0부터 세는 인덱스로 돌려준다.
 - 작성 중에 **작성 중단**을 누르면 미완성 내용은 추가하지 않는다. 완료하면 첫 장부터 마지막 장까지 한 번에 편집기에 반영한다. 빈 표지는 남지 않는다. 파일 저장은 사용자가 진행한다. 완료 직후 실행 취소 한 번으로 새 문서를 초기 상태로 되돌릴 수 있다.
 - 기존 문서 뒤에 추가할 때는 `office_prepare_draft`에 장을 모아서 전달한다. 기본값 `live`는 마지막 장까지 자동 진행한다. `office_get_job`에서 `ready`를 확인한 뒤 `office_control_job`의 `review`로 전체 묶음을 한 번 검토한다. 사용자가 한 장씩 확인하고 싶다고 지정한 경우에만 `step`을 쓴다.
 
@@ -96,7 +100,7 @@ codex -c "mcp_servers.slides.command='$node'" -c "mcp_servers.slides.args=['$ser
 2. `office_extract_markdown`으로 본문과 표, 차트 수치를 읽는다. `from`과 `to`는 양쪽을 포함한다. 다음 쪽에는 `nextOffset`을 `offset`에, `nextCharOffset`을 `charOffset`에 넣는다. `nextOffset`이 null이 될 때까지 읽는다. 최대 24,000자 단위이므로 장 중간에서 이어질 수 있다. `REVISION_CONFLICT`가 오면 새 버전으로 다시 시작한다. 수정되지 않은 장은 같은 모델 객체에서 색인을 재사용한다.
 3. `office_search`의 `query`는 대소문자를 구별하지 않는 문자열이다. 개체별로 첫 일치 구간을 반환한다. `office_read_document`에 `scope=deck` 또는 `scope=range`를 지정하면 화면 이동 없이 위치와 개체 ID를 얻는다. 장 하나가 너무 크면 Markdown을 사용한다.
 4. `office_extract_table`에 `ordinal`과 `shapeId`를 지정한다. CSV는 행 단위로 나뉘며 `nextRowOffset`을 `rowOffset`으로 넘긴다. 수식으로 해석될 수 있는 문자열은 작은따옴표로 보호한다. 편집 가능한 차트는 계열과 범주, 값을 읽는다. 그림 속 표에는 셀 데이터가 없다.
-5. `office_render_slide`에 `ordinal`을 전달해 로고·도표·이미지를 확인한다. 편집기와 같은 정적 시각 요소를 그린 JPEG다. 애니메이션, 영상, OCR은 포함하지 않는다. `office_get_style_profile`로 글꼴, 크기, 색, 여백과 표현 예시를 확인한다. 문체 판단과 문장 작성은 호스트가 한다. `office_check_quality`는 한 번에 최대 5장, 장당 앞 100개 개체를 검사한다. 잘림, 경계 이탈, 텍스트 겹침과 제목 반복을 검토하고 `unchecked`와 `unknown`은 통과로 간주하지 않는다.
+5. `office_render_slide`에 `ordinal`을 전달해 로고·도표·이미지를 확인한다. 편집기와 같은 정적 시각 요소를 그린 JPEG다. 애니메이션, 영상, OCR은 포함하지 않는다. `office_get_style_profile`로 글꼴, 크기, 색, 여백과 표현 예시를 확인한다. 문체 판단과 문장 작성은 호스트가 한다. `office_check_quality`는 한 번에 최대 5장, 장당 앞 200개 개체를 검사한다. 잘림, 경계 이탈, 텍스트 겹침과 제목 반복을 검토하고 `unchecked`와 `unknown`은 통과로 간주하지 않는다.
 
 ### 여러 창과 초안
 

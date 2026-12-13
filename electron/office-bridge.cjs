@@ -64,7 +64,7 @@ function createOfficeBridge(createBlank) {
     });
   }
   async function generate(peer, args) {
-    if (!(peer.auto ? trust.current?.edit : peer.edit))
+    if (!(peer.auto ? trust.current?.edit : peer.edit || peer.creator))
       return { error: "ACCESS_DENIED" };
     if (
       typeof args?.requestId !== "string" ||
@@ -120,7 +120,8 @@ function createOfficeBridge(createBlank) {
   async function dispatch(peer, { name, args }) {
     if (name === "office_create_presentation") return generate(peer, args);
     const children = [...created.values()].filter((g) => g.owner === peer);
-    if (!peer.auto && !children.length) return invoke(peer, name, args);
+    if (!peer.auto && !peer.creator && !children.length)
+      return invoke(peer, name, args);
     // A trusted host has one transport for the whole editor. Keep document
     // IDs and plans scoped to live renderer sessions, never a filename.
     if (peer.auto && (!automatic.size || windows.size !== ready.size)) {
@@ -134,7 +135,11 @@ function createOfficeBridge(createBlank) {
       if (!peers.has(peer.code) || windows.size !== ready.size)
         return { error: "EDITOR_NOT_READY" };
     }
-    const grants = peer.auto ? [...automatic.values()] : [peer, ...children];
+    const grants = peer.auto
+      ? [...automatic.values()]
+      : peer.creator
+        ? children
+        : [peer, ...children];
     if (!grants.length) return { error: "EDITOR_NOT_READY" };
     if (
       name === "office_list_documents" ||
@@ -211,15 +216,33 @@ function createOfficeBridge(createBlank) {
   }
   function respond(peer, message) {
     peer.request = message.id;
+    // Discovery must not start a pairing dialog when we only want a new deck.
+    const discover =
+      message.name === "office_list_documents" ||
+      message.name === "office_get_capabilities";
+    const unbound = peer.creator && !peer.creations.size;
+    if (unbound && !discover && message.name !== "office_create_presentation") {
+      peer.creator = false;
+      peer.expiresAt = Date.now() + 300000;
+      peer.timer = setTimeout(() => revoke(peer), 300000);
+      broadcast();
+    }
     const task =
-      peer.auto || peer.win
-        ? dispatch(peer, message)
-        : Promise.resolve({
-            error: "APPROVAL_REQUIRED",
-            pairingCode: peer.code,
-            message:
-              "Slide Studio 연결 창에서 코드를 확인하세요. 창을 닫았다면 왼쪽 아래 MCP 연결 요청을 누르세요.",
-          });
+      unbound && discover
+        ? Promise.resolve({
+            documents: [],
+            scope: "new_presentations",
+            nextAction:
+              "Call office_create_presentation directly for a new deck. For an existing document call office_get_context.",
+          })
+        : peer.auto || peer.win || peer.creator
+          ? dispatch(peer, message)
+          : Promise.resolve({
+              error: "APPROVAL_REQUIRED",
+              pairingCode: peer.code,
+              message:
+                "Slide Studio 연결 창에서 코드를 확인하세요. 창을 닫았다면 왼쪽 아래 MCP 연결 요청을 누르세요.",
+            });
     task
       .catch(() => ({ error: "EDITOR_ERROR" }))
       .then((result) => {
@@ -267,7 +290,7 @@ function createOfficeBridge(createBlank) {
               ? "edit"
               : "read",
         pending: [...peers.values()]
-          .filter((p) => !p.win && !p.auto)
+          .filter((p) => !p.win && !p.auto && !p.creator)
           .map(({ code, expiresAt, key }) => ({
             code,
             expiresAt,
@@ -331,13 +354,14 @@ function createOfficeBridge(createBlank) {
               code,
               key,
               auto: !!key && key === trust.current?.key,
+              creator: !!key && !trust.current && trust.canCreate(key),
               plans: new Map(),
               creations: new Map(),
               expiresAt: Date.now() + timeout,
             };
             peers.set(code, peer);
             socket.setTimeout(0);
-            if (!peer.auto)
+            if (!peer.auto && !peer.creator)
               peer.timer = setTimeout(() => revoke(peer), timeout);
             broadcast();
             continue;
@@ -394,6 +418,7 @@ function createOfficeBridge(createBlank) {
         !peer ||
         peer.win ||
         peer.auto ||
+        peer.creator ||
         active() ||
         typeof edit !== "boolean"
       )
@@ -407,7 +432,11 @@ function createOfficeBridge(createBlank) {
         // Concurrent Codex chats using the same key can already be
         // waiting on a code. Only include peers that proved this exact key.
         for (const candidate of peers.values())
-          if (!candidate.win && candidate.key === peer.key) {
+          if (
+            !candidate.win &&
+            !candidate.creator &&
+            candidate.key === peer.key
+          ) {
             clearTimeout(candidate.timer);
             candidate.auto = true;
           }

@@ -66,10 +66,14 @@ module.exports = async function verifyCurrentRelease(page, output, { app }) {
     expect((await page.evaluate(() => window.desktop.recentFiles())).filter(x => x.path === originalRealPath)).toHaveLength(1);
     await page.getByRole('button', { name: '홈', exact: true }).click();
     await page.locator('.editable-slide [data-type="shape"]').first().click();
+    const windows = await page.evaluate(() => window.desktop.platform === 'win32');
+    const formatTab = page.locator('.context-tab');
+    if (windows) await formatTab.click();
     await page.getByLabel('도형 채우기 색', { exact: true }).fill('#66ccff');
     await page.getByLabel('도형 선 색', { exact: true }).fill('#e5aa11');
     const width = page.getByRole('spinbutton', { name: '도형 선 두께', exact: true });
     await width.fill('6.5'); await width.press('Enter');
+    if (windows) await page.getByRole('button', { name: '홈', exact: true }).click();
     await page.getByRole('button', { name: '서식', exact: true }).click();
     const panel = page.locator('.inspector');
     await expect(panel.getByLabel('채우기', { exact: true })).toHaveValue('#66ccff');
@@ -123,16 +127,18 @@ module.exports = async function verifyCurrentRelease(page, output, { app }) {
       const item = (await readDeck()).slides[0].elements.at(-1);
       const expected = i < 9 ? { fill: 'transparent', stroke: '#000000', strokeWidth: 3 } : { fill: '#4472C4', stroke: 'transparent', strokeWidth: 0 };
       expect(item).toMatchObject(expected);
+      if (windows) await formatTab.click();
       await expect(page.getByLabel('도형 채우기 없음', { exact: true })).toBeChecked({ checked: i < 9 });
       await expect(page.getByRole('spinbutton', { name: '도형 선 두께', exact: true })).toHaveValue(String(expected.strokeWidth));
-      const ribbon = await page.locator('.ribbon').evaluate(el => {
-        const groups = [...el.children], font = groups.findIndex(g => g.classList.contains('font-group'));
-        const shape = groups.findIndex(g => g.classList.contains('shape-format-group'));
-        return { betweenFontAndParagraph: shape === font + 1 && groups[shape + 1].querySelector('.group-label')?.textContent === '단락',
-          sameRow: groups[font].getBoundingClientRect().top === groups[shape].getBoundingClientRect().top,
-          noOverflow: el.scrollWidth <= el.clientWidth + 1 };
-      });
-      expect(ribbon).toEqual({ betweenFontAndParagraph: true, sameRow: true, noOverflow: true });
+      if (windows) await page.getByRole('button', { name: '홈', exact: true }).click();
+      const ribbon = await page.locator('.ribbon').evaluate(el => ({
+        labels: [...el.children].map(g => g.querySelector('.group-label')?.textContent),
+        sameRow: new Set([...el.children].map(g => g.getBoundingClientRect().top)).size === 1,
+        noOverflow: el.scrollWidth <= el.clientWidth + 1,
+      }));
+      expect(ribbon.sameRow && ribbon.noOverflow).toBe(true);
+      if (windows) expect(ribbon.labels).toEqual(['클립보드', '슬라이드', '글꼴', '단락', '그리기', '편집']);
+      else expect(ribbon.labels).toContain('도형 서식');
       if (i === 9) await page.screenshot({ path: path.join(output, 'blue-shape.png') });
       shapeDefaults.push({ name: names[i], ...expected });
       await page.getByRole('button', { name: '실행 취소', exact: true }).click();

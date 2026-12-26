@@ -1,0 +1,57 @@
+import { applyTextFormatRanges } from "./text-formatting";
+import { newSlide } from "./model";
+import type { Slide, SlideElement, TextParagraph, TextRun } from "./types";
+
+export type HomeTextCommand =
+  | { indent: -1 | 1 }
+  | { spacing: number }
+  | { style: Pick<TextRun, "caps" | "letterSpacing" | "bold" | "italic" | "underline" | "fontFamily" | "fontSize" | "color"> };
+
+export const HOME_TEXT_EVENT = "slide-studio:home-text";
+
+export function formatHomeText(
+  element: SlideElement,
+  command: HomeTextCommand,
+  range?: { start: number; end: number; indices: number[] },
+): SlideElement {
+  if (element.locked || (element.type !== "text" && element.type !== "shape")) return element;
+  if ("style" in command) {
+    if (range && range.start === range.end) return element;
+    const formatted = applyTextFormatRanges(element, [{
+      start: range?.start ?? 0, end: range?.end ?? Infinity, style: command.style,
+    }]);
+    if (range) return formatted;
+    const { caps, ...base } = command.style;
+    return { ...formatted, ...base };
+  }
+  const paragraphs: TextParagraph[] = element.paragraphs ??
+    (element.text ?? "").split("\n").map(text => ({ runs: [{ text }] }));
+  return {
+    ...element,
+    paragraphs: paragraphs.map((p, index) => {
+      if (range && !range.indices.includes(index)) return p;
+      if ("spacing" in command) return { ...p, lineHeight: command.spacing, lineSpacing: undefined };
+      const margin = (p.marginLeft ?? 0) + command.indent * 24;
+      const max = Math.max(0, element.width - (p.marginRight ?? 0) - 24);
+      return { ...p, marginLeft: Math.max(0, -(p.indent ?? 0), Math.min(max, margin)) };
+    }),
+  };
+}
+
+// Only reposition the layout's own placeholders. User drawings, text, links,
+// IDs and locked elements must survive a reset, even after layers are reordered.
+export function resetPlaceholderPositions(slide: Slide, width: number, height: number): Slide {
+  const slots = slide.elements.filter(e => e.type === "text" && e.prompt);
+  const layout = slots.some(e => e.prompt === "subtitle") ? "title" :
+    slots.filter(e => e.prompt === "body").length > 1 ? "two-column" : "content";
+  const defaults = newSlide(layout, "office", width, height).elements;
+  const byPosition = [...slots].sort((a, b) => a.x - b.x);
+  const elements = slide.elements.map(e => {
+    if (e.type !== "text" || !e.prompt || e.locked) return e;
+    const index = byPosition.filter(other => other.prompt === e.prompt).indexOf(e);
+    const slot = defaults.filter(other => other.prompt === e.prompt)[index];
+    if (!slot) return e;
+    return { ...e, x: slot.x, y: slot.y, width: slot.width, height: slot.height, rotation: 0, autoHeight: false };
+  });
+  return { ...slide, elements };
+}

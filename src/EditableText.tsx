@@ -1,3 +1,4 @@
+import { formatHomeText, HOME_TEXT_EVENT, type HomeTextCommand } from "./home-ribbon";
 import { richClipboardHtml } from "./rich-clipboard";
 import { useRef, useEffect, useLayoutEffect } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -191,11 +192,19 @@ export default function EditableText({
     host.addEventListener("slide-studio:toggle-numbering", numbers);
     host.addEventListener("slide-studio:toggle-bullets", toggle);
     host.addEventListener(PAINT_TEXT_EVENT, paint);
+    const homeText = (event: Event) => {
+      const range = listSelection();
+      if (!range || element.locked) return;
+      const next = formatHomeText(element, (event as CustomEvent<HomeTextCommand>).detail, range);
+      if (next !== element) applyList(next, range);
+    };
+    host.addEventListener(HOME_TEXT_EVENT, homeText);
     host.addEventListener(TEXT_ALIGN_EVENT, align);
     return () => {
       host.removeEventListener("slide-studio:toggle-numbering", numbers);
       host.removeEventListener("slide-studio:toggle-bullets", toggle);
       host.removeEventListener(PAINT_TEXT_EVENT, paint);
+      host.removeEventListener(HOME_TEXT_EVENT, homeText);
       host.removeEventListener(TEXT_ALIGN_EVENT, align);
     };
   }, [element]);

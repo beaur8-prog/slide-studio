@@ -1,0 +1,167 @@
+/* Classic Windows Home ribbon. Keep the six groups in one row. */
+.desktop-windows .classic-home {
+  --unit: 27px;
+  --cell: 23px;
+  --ink: #315c83;
+  --pad: 12px;
+  --hover: #e2e2e2;
+  --mark: #c5e2f9;
+  padding-inline: 9px;
+}
+[data-chrome="dark"] .desktop-windows .classic-home {
+  --ink: #9fd1fc;
+  --hover: #515151;
+  --mark: #324c68;
+}
+.desktop-windows .classic-home > .ribbon-group {
+  padding: 0 var(--pad) 20px;
+  border-color: var(--chrome-border);
+  gap: 5px;
+}
+.desktop-windows .classic-home > .ribbon-group:first-child { padding-left: 0; }
+.desktop-windows .classic-home .group-label { font-size: 11px; bottom: 1px; color: var(--chrome-secondary); }
+.desktop-windows .classic-home .tools-stack { gap: 0; }
+.desktop-windows .classic-home .tools-stack > button,
+.classic-home .office-trigger, .classic-home .office-large, .classic-home .paragraph-row > button {
+  display: flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px;
+  color: var(--chrome-text); border-radius: 1px; padding: 2px 4px; height: 24px;
+}
+.desktop-windows .classic-home .tools-stack > button:disabled,
+.classic-home .office-trigger:disabled, .classic-home .paragraph-row > button:disabled,
+.classic-home .tool.small:disabled, .classic-home .office-large:disabled { opacity: .53; }
+.desktop-windows .classic-home button > .office-icon { stroke-width: 1.25; flex: none; }
+.desktop-windows .classic-home .tool:not(.small) > .office-icon {
+  width: 32px; height: 32px; border: none; padding: 0;
+}
+.desktop-windows .classic-home .tools-row > .tool:not(.small),
+.classic-home .office-large, .desktop-windows .classic-home .slide-group .menu-anchor > .tool {
+  display: flex; flex-direction: column; justify-content: flex-start;
+  height: 71px; gap: 4px; min-width: 44px; padding: 3px 5px; font-size: 12px;
+}
+.classic-home .office-caret {
+  width: 0; height: 0; border: 4px solid transparent; border-bottom: none;
+  border-top-color: currentColor; flex: none;
+}
+.classic-home .office-large .office-caret { margin: 1px auto; }
+.classic-home .tools-stack .office-trigger, .classic-home .drawing-stack .office-trigger,
+.classic-home .paragraph-side .office-trigger { width: 100%; }
+.classic-home .office-trigger > i { margin-left: auto; }
+.classic-home .office-trigger > svg { color: var(--ink); }
+.classic-home .office-menu { position: relative; }
+.classic-home .office-menu:has(.office-options) { z-index: 55; }
+.desktop-windows .classic-home .office-options {
+  top: 100%; left: auto; right: 0; min-width: 160px; width: max-content;
+  padding: 4px; border-radius: 1px; background: var(--chrome-field);
+  box-shadow: 1px 3px 10px #0003; color: var(--chrome-text);
+}
+.classic-home .slide-group .office-options { left: 0; right: auto; }
+.desktop-windows .classic-home .office-options > button,
+.classic-home .office-custom-color {
+  width: 100%; display: flex; padding: 6px 10px; align-items: center;
+  font-size: 12px; text-align: left; gap: 10px; min-height: 29px; white-space: nowrap;
+}
+.desktop-windows .classic-home .office-options > button > span { color: currentColor; }
+.classic-home .office-options h4 { padding: 5px 10px; font-weight: 600; background: var(--chrome-surface); }
+.classic-home .office-custom-color input { width: 45px; height: 23px; margin-left: auto; padding: 0; }
+.classic-home .office-colors, .classic-home .office-styles {
+  display: grid; grid-template-columns: repeat(5, 30px); gap: 5px; padding: 8px;
+}
+.classic-home .office-styles { grid-template-columns: repeat(3, 48px); }
+.classic-home .office-colors button, .classic-home .office-styles button {
+  height: 27px; display: grid; place-items: center; border: 1px solid #8886;
+}
+.classic-home .office-styles button { font-size: 20px; height: 42px; border-radius: 4px; }
+.classic-home :is(.office-colors,.office-styles) button:hover { outline: 2px solid var(--accent); }
+.desktop-windows .classic-home .slide-group .menu-anchor { flex-direction: column; align-items: stretch; }
+.desktop-windows .classic-home .slide-group .menu-anchor > .tool { height: 55px; min-height: 0; }
+.desktop-windows .classic-home .slide-group .split-arrow {
+  display: grid; place-items: center; padding: 0; margin: 0; height: 16px;
+}
+.classic-home .clipboard-group .tools-row, .classic-home .slide-group .tools-row { gap: 4px; }
+.desktop-windows .classic-home .font-group { width: auto; }
+.desktop-windows .classic-home :is(.font-row,.format-row,.align-tools,.paragraph-row) {
+  display: flex; align-items: center; gap: 2px;
+}
+.desktop-windows .classic-home .font-row select { width: 118px; height: 25px; }
+.desktop-windows .classic-home .font-row input { width: 47px; height: 25px; }
+.desktop-windows .classic-home .format-row .toolbar-color { margin-left: auto; }
+.desktop-windows .classic-home .format-row .tool.small > svg { color: var(--chrome-text); stroke-width: 2.2; }
+.desktop-windows .classic-home .font-row .tool.small > svg { color: var(--ink); }
+.desktop-windows .classic-home .tool.small, .classic-home .paragraph-row > button {
+  width: var(--unit); height: 26px; min-width: 0; min-height: 0; padding: 2px; justify-content: center;
+}
+.classic-home .format-row .office-trigger { height: 26px; gap: 4px; padding-inline: 5px; }
+.classic-home .spacing-mark, .classic-home .case-mark { font: 15px/1 Calibri,Arial,sans-serif; }
+.classic-home .spacing-mark { font-size: 12px; padding-bottom: 2px; border-bottom: 1px solid var(--ink); }
+.classic-home .paragraph-controls {
+  display: grid; grid-template-columns: auto auto; gap: 4px 8px; align-items: center;
+}
+.classic-home .paragraph-side { grid-column: 2; grid-row: 1 / span 2; }
+.classic-home .paragraph-side .office-trigger { font-size: 11px; height: 29px; }
+.classic-home .paragraph-row .office-trigger { height: 26px; gap: 2px; }
+.classic-home .tool-rule { height: 19px; width: 1px; background: var(--chrome-border); margin: 0 3px; }
+.desktop-windows .classic-home .paragraph-row > button > svg { color: var(--ink); }
+.classic-home .paragraph-row .lucide-list path, .classic-home .paragraph-row .lucide-list-ordered path { stroke-width: 2; }
+.classic-home .drawing-controls { display: flex; align-items: center; gap: 5px; position: relative; }
+.classic-home .shape-strip { position: relative; display: flex; background: var(--chrome-field); border: 1px solid var(--chrome-border); }
+.classic-home .shape-strip-items { display: grid; grid-template-columns: repeat(6,var(--cell)); grid-template-rows: repeat(3,22px); padding: 1px; }
+.classic-home .shape-strip-items button, .classic-home .gallery-controls button { display: grid; place-items: center; padding: 0; }
+.classic-home .shape-strip-items button { color: var(--ink); }
+.desktop-windows .classic-home .shape-strip-items button > svg { stroke-width: 1.5; }
+.classic-home .gallery-controls { display: grid; grid-template-rows: repeat(3,1fr); width: 15px; border-left: 1px solid var(--chrome-border); background: var(--chrome-ribbon); }
+.classic-home .gallery-controls button + button { border-top: 1px solid var(--chrome-border); }
+.classic-home .gallery-controls button:last-child i { border-top-width: 4px; }
+.classic-home .gallery-controls button:last-child::before { content: ""; background: currentColor; width: 8px; height: 1px; align-self: end; }
+.classic-home .gallery-controls button:last-child i { align-self: start; margin-top: 2px; }
+.classic-home .drawing-controls .align-popover { top: 100%; left: auto; right: 4px; }
+.classic-home .shape-strip .shape-popover { top: 100%; max-height: calc(100vh - 190px); overflow-y: auto; }
+.classic-home .office-large span { max-width: 64px; font-size: 12px; }
+.classic-home .drawing-stack .office-trigger { font-size: 11px; }
+.desktop-windows .classic-home .editing-group .tools-stack > button { font-size: 12px; gap: 5px; justify-content: flex-start; }
+.desktop-windows .classic-home :is(.office-trigger,.office-large,.shape-strip-items button,.gallery-controls button,.paragraph-row > button,.toolbar-color,.split-arrow):not(:disabled):hover { background: var(--hover); }
+.desktop-windows .classic-home :is(.office-trigger,.office-large,.paragraph-row > button,.tool.small):is([aria-expanded="true"],[aria-pressed="true"]) {
+  background: var(--mark); outline: 1px solid #88afcf;
+}
+@media (max-width: 1470px) {
+  .desktop-windows .classic-home { --pad: 7px; --unit: 25px; --cell: 21px; }
+  .desktop-windows .classic-home .font-row select { width: 103px; }
+  .classic-home .drawing-controls { gap: 2px; }
+  .desktop-windows .classic-home .tools-stack > button, .classic-home .office-trigger { font-size: 11px; }
+}
+@media (max-width: 1350px) {
+  .desktop-windows .classic-home { --pad: 5px; --unit: 24px; --cell: 19px; }
+  .classic-home .paragraph-side span { display: none; }
+  .desktop-windows .classic-home .font-row select { width: 96px; }
+  .classic-home .drawing-controls { gap: 0; }
+  .classic-home .paragraph-controls { column-gap: 2px; }
+  .desktop-windows .classic-home .slide-group .tools-stack > button { font-size: 11px; gap: 4px; justify-content: flex-start; }
+}
+@media (max-width: 1230px) {
+  .desktop-windows .classic-home .clipboard-group .tools-stack > button { font-size: 0; gap: 0; justify-content: center; }
+  .classic-home .drawing-stack .office-trigger span { display: none; }
+  .desktop-windows .classic-home .font-row select { width: 90px; }
+  .desktop-windows .classic-home .tools-stack > button, .classic-home .office-trigger { padding-inline: 3px; }
+  .classic-home .tool-rule { margin: 0 1px; }
+}
+@media (max-width: 1100px) {
+  .desktop-windows .classic-home { --pad: 4px; --unit: 23px; --cell: 18px; }
+  .desktop-windows .classic-home .slide-group .tools-stack > button, .desktop-windows .classic-home .editing-group .tools-stack > button {
+    justify-content: center; font-size: 0; gap: 0;
+  }
+  .classic-home :is(.slide-group,.editing-group) .office-trigger span { display: none; }
+  .desktop-windows .classic-home .font-row input { width: 40px; }
+  .desktop-windows .classic-home .format-row .office-trigger { padding-inline: 2px; }
+  .classic-home .office-large span { font-size: 11px; }
+}
+
+@media (max-width: 1230px) {
+  .desktop-windows .drawing-group .image-format-tools { min-width: 75px; }
+  .desktop-windows .drawing-group .image-format-tools button { font-size: 0; gap: 0; justify-content: center; }
+}
+.classic-home .office-options .office-custom-color input { cursor: pointer; }
+.classic-home .office-options .office-custom-color:hover { background: var(--hover); }
+.classic-home .office-options .office-styles button { color: white; }
+.classic-home .paragraph-side .office-menu:first-child .lucide-type { transform: rotate(90deg); }
+.desktop-windows .classic-home .tool:focus-visible, .desktop-windows .classic-home button:focus-visible {
+  outline: 2px solid var(--ink); outline-offset: -2px;
+}

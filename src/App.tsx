@@ -1,4 +1,7 @@
 import "./android-native";
+import { List, ListOrdered } from "lucide-react";
+import { DrawingTools, ParagraphTools, RibbonIcon, RibbonMenu, SelectTools, TextExtras } from "./HomeRibbon";
+import { formatHomeText, HOME_TEXT_EVENT, resetPlaceholderPositions, type HomeTextCommand } from "./home-ribbon";
 import {
   recordTextUndo,
   textUndoCheckpoints,
@@ -3742,6 +3745,27 @@ export default function App() {
     <button aria-label="그림 맞춤" title="전체 그림을 틀 안에 표시" disabled={imageToolsDisabled} onClick={() => void fitImage("fit")}><Maximize size={15} />맞춤</button>
     <button aria-label="그림 채우기" title="그림의 비율을 유지하며 틀을 가득 채우기" disabled={imageToolsDisabled} onClick={() => void fitImage("fill")}><Crop size={15} />채우기</button>
   </div>;
+  const classicHome = windowsEditor && tab === "home";
+  const homeTextDisabled = !textCapable || !!selectedElement?.locked || selectedElement?.type === "table";
+  const runHomeText = (command: HomeTextCommand) => {
+    if (homeTextDisabled) return;
+    if (editing) {
+      const host = document.querySelector<HTMLElement>(".editing-text");
+      if (!host) return;
+      const range = captureTextSelection(host) ?? ribbonTextSelection.current;
+      if (!range || range.host !== host) return;
+      if ("style" in command && range.range.collapsed) {
+        notify("서식을 적용할 글자를 먼저 선택하세요.");
+        return;
+      }
+      restoreTextSelection(range);
+      host.dispatchEvent(new CustomEvent(HOME_TEXT_EVENT, { detail: command }));
+      ribbonTextSelection.current = captureTextSelection(host);
+      return;
+    }
+    changeSlide(s => ({ ...s, elements: s.elements.map(el =>
+      selected.includes(el.id) ? formatHomeText(el, command) : el) }));
+  };
   const fontTools = (
     <>
       <div className="font-row">
@@ -3753,7 +3777,7 @@ export default function App() {
           value={
             editing
               ? inlineTextStyle.fontFamily
-              : selectedTextStyle?.fontFamily || "Arial"
+              : selectedTextStyle?.fontFamily || (classicHome ? "맑은 고딕" : "Arial")
           }
           disabled={!textCapable || selectedElement?.locked}
           onChange={(e) => setTextStyle("fontFamily", e.target.value)}
@@ -3797,13 +3821,25 @@ export default function App() {
           disabled={!textCapable || selectedElement?.locked}
           onChange={(fontSize) => setTextStyle("fontSize", pointsToPixels(fontSize))}
         />
-        <span className="font-unit" aria-hidden="true">pt</span>
-      </div>
-      <div className="format-row">
+        {classicHome ? <>
         <Tool small icon={<AArrowUp size={17} />} title="글자 크게" preserveTextSelection
           disabled={!textCapable || selectedElement?.locked} onClick={() => adjustFontSize(1)} />
         <Tool small icon={<AArrowDown size={17} />} title="글자 작게" preserveTextSelection
           disabled={!textCapable || selectedElement?.locked} onClick={() => adjustFontSize(-1)} />
+          <Tool small icon={<RibbonIcon name="clear"/>} title="글꼴 서식 지우기" preserveTextSelection
+            disabled={homeTextDisabled} onClick={() => runHomeText({style: {
+              fontFamily: "Malgun Gothic", fontSize: 32, bold: false, italic: false,
+              underline: false, caps: "none", letterSpacing: 0, color: THEMES.find(t => t.id === deck.theme)?.text ?? "#171717",
+            }})}/>
+        </> : <span className="font-unit" aria-hidden="true">pt</span>}
+      </div>
+      <div className="format-row">
+        {!classicHome && <>
+        <Tool small icon={<AArrowUp size={17} />} title="글자 크게" preserveTextSelection
+          disabled={!textCapable || selectedElement?.locked} onClick={() => adjustFontSize(1)} />
+        <Tool small icon={<AArrowDown size={17} />} title="글자 작게" preserveTextSelection
+          disabled={!textCapable || selectedElement?.locked} onClick={() => adjustFontSize(-1)} />
+        </>}
         <Tool
           small
           icon={<Bold size={17} />}
@@ -3839,6 +3875,7 @@ export default function App() {
           disabled={!textCapable || selectedElement?.locked}
           onClick={() => toggleTextFormat("underline")}
         />
+        {classicHome && <TextExtras run={runHomeText} disabled={homeTextDisabled}/>}
         <button
           className="toolbar-color"
           title="글자 색"
@@ -3860,13 +3897,21 @@ export default function App() {
             style={{
               background: editing
                 ? inlineTextStyle.color
-                : selectedTextStyle?.color || "#233D35",
+                : selectedTextStyle?.color || (classicHome ? "#c53d2c" : "#233D35"),
             }}
           />
         </button>
       </div>
     </>
   );
+  const addPreset = (preset: typeof EXTRA_SHAPES[number]) => {
+    insertElements([element("shape", {
+      shape: "custom",
+      paths: [{d: preset.d, width: 100, height: 100, fill: true, stroke: true}],
+      x: deck.width * .35, y: deck.height * .3, width: 220, height: 180,
+      ...shapeInsertionStyle(preset.id),
+    })]);
+  };
   const shapeMenu = (
     <div
       className="popover shape-popover"
@@ -3896,27 +3941,7 @@ export default function App() {
         {EXTRA_SHAPES.map((preset) => (
           <button
             key={preset.id}
-            onClick={() => {
-              insertElements([
-                element("shape", {
-                  shape: "custom",
-                  paths: [
-                    {
-                      d: preset.d,
-                      width: 100,
-                      height: 100,
-                      fill: true,
-                      stroke: true,
-                    },
-                  ],
-                  x: deck.width * 0.35,
-                  y: deck.height * 0.3,
-                  width: 220,
-                  height: 180,
-                  ...shapeInsertionStyle(preset.id),
-                }),
-              ]);
-            }}
+            onClick={() => addPreset(preset)}
           >
             <svg
               width="24"
@@ -3972,6 +3997,13 @@ export default function App() {
                 <span className="group-label">도형 서식</span>
               </div>}</>
   );
+  const alignmentMenu = menu === "align" && <ObjectAlignMenu
+    count={selectionUnits(slide.elements, selected).filter(unit => !unit.locked).length}
+    scope={alignScope} onScope={setAlignScope} onAction={alignElements}
+    onClose={() => {
+      setMenu(null);
+      document.querySelector<HTMLButtonElement>('#object-align-trigger, .drawing-group button[aria-label="정렬"]')?.focus({preventScroll:true});
+    }}/>;
   const arrangeGroup = (
               <div className="ribbon-group arrange-group">
                 <div className="tools-stack">
@@ -3993,13 +4025,110 @@ export default function App() {
                       onClick={()=>setMenu(menu === "align" ? null : "align")}>
                       <AlignLeft size={15}/>개체 맞춤<ChevronDown size={12}/>
                     </button>
-                    {menu === "align" && <ObjectAlignMenu count={selectionUnits(slide.elements, selected).filter(unit=>!unit.locked).length}
-                      scope={alignScope} onScope={setAlignScope} onAction={alignElements}
-                      onClose={()=>{setMenu(null); document.getElementById("object-align-trigger")?.focus({preventScroll:true});}}/>}
+                    {alignmentMenu}
                   </div>
                 </div>
                 <span className="group-label">정렬</span>
               </div>
+  );
+  const alignmentTools = (
+                <div className="tools-row align-tools">
+                  {(
+                    [
+                      ["left", AlignLeft, "왼쪽 정렬"],
+                      ["center", AlignCenter, "가운데 정렬"],
+                      ["right", AlignRight, "오른쪽 정렬"],
+                      ["justify", AlignJustify, "양쪽 맞춤"],
+                    ] as const
+                  ).map(([align, Icon, label]) => (
+                    <Tool
+                      key={align}
+                      small
+                      icon={<Icon size={18} />}
+                      title={label}
+                      preserveTextSelection
+                      active={
+                        (editing
+                          ? inlineTextStyle.align
+                          : textCapable ? uniformTextAlignment(selectedTextStyle) : undefined) === align
+                      }
+                      disabled={!textCapable || !!selectedElement?.locked}
+                      onClick={() => setTextStyle("align", align)}
+                    />
+                  ))}
+                </div>
+  );
+  const listTools = (
+    <>
+                <button
+                  aria-label="• 글머리 기호" title="글머리 기호" className="ribbon-text-action"
+                  disabled={
+                    !textCapable ||
+                    selectedElement?.locked ||
+                    (selectedElement?.type === "table" && !editing)
+                  }
+                  data-text-selection-control
+                  onPointerDown={(event) => {
+                    if (editing) event.preventDefault();
+                  }}
+                  aria-pressed={
+                    selectedElement?.type === "text" &&
+                    hasTextBullets(selectedElement)
+                  }
+                  onClick={() => {
+                    if (editing) {
+                      document
+                        .querySelector(".editing-text")
+                        ?.dispatchEvent(
+                          new Event("slide-studio:toggle-bullets"),
+                        );
+                      return;
+                    }
+                    finish();
+                    setEditing(null);
+                    changeSlide((s) => ({
+                      ...s,
+                      elements: s.elements.map((e) =>
+                        selected.includes(e.id) &&
+                        !e.locked &&
+                        (e.type === "text" || e.type === "shape")
+                          ? toggleTextBullets(e)
+                          : e,
+                      ),
+                    }));
+                  }}
+                >
+                  {classicHome ? <List size={18}/> : "• 글머리 기호"}
+                </button>
+                <button
+                  aria-label="1. 번호 매기기" title="번호 매기기" className="ribbon-text-action"
+                  disabled={homeTextDisabled}
+                  data-text-selection-control
+                  onPointerDown={(e) => {
+                    if (editing) e.preventDefault();
+                  }}
+                  onClick={() => {
+                    if (editing) {
+                      document
+                        .querySelector(".editing-text")
+                        ?.dispatchEvent(
+                          new Event("slide-studio:toggle-numbering"),
+                        );
+                      return;
+                    }
+                    changeSlide((s) => ({
+                      ...s,
+                      elements: s.elements.map((e) =>
+                        selected.includes(e.id) && !e.locked
+                          ? toggleTextNumbering(e)
+                          : e,
+                      ),
+                    }));
+                  }}
+                >
+                  {classicHome ? <ListOrdered size={18}/> : "1. 번호 매기기"}
+                </button>
+    </>
   );
   const layoutMenu = (
     <div
@@ -4784,7 +4913,7 @@ export default function App() {
           </button>
         </nav>
         <div
-          className={`ribbon ${tab === "insert" ? "insert-ribbon" : ""} ${tab === "home" ? "home-ribbon" : ""}`}
+          className={`ribbon ${classicHome ? "classic-home" : ""} ${tab === "insert" ? "insert-ribbon" : ""} ${tab === "home" ? "home-ribbon" : ""}`}
           hidden={ribbonCollapsed}
         >
           {tab === "home" && (
@@ -4792,28 +4921,29 @@ export default function App() {
               <div className="ribbon-group clipboard-group">
                 <div className="tools-row">
                   <Tool
-                    icon={<ClipboardPaste size={25} />}
+                    icon={classicHome ? <RibbonIcon name="paste"/> : <ClipboardPaste size={25} />}
+                    title={`붙여넣기 (${shortcut("V")})`}
                     onClick={() => void pasteFromClipboard()}
                   >
                     붙여넣기
                   </Tool>
                   <div className="tools-stack">
                     <button
-                      onClick={() => cutSelection()}
+                      title={`잘라내기 (${shortcut("X")})`} onClick={() => cutSelection()}
                       disabled={!selected.length && selectedSlideIds.length === deck.slides.length}
                     >
-                      <Scissors size={14} />
+                      <Scissors size={16} />
                       잘라내기
                     </button>
-                    <button onClick={() => copySelection()}>
-                      <Copy size={14} />
+                    <button title={`복사 (${shortcut("C")})`} onClick={() => copySelection()}>
+                      {classicHome ? <RibbonIcon name="copy"/> : <Copy size={14} />}
                       복사
                     </button>
                     <button aria-label="서식 복사" aria-pressed={!!painterMode} disabled={!selectedElement}
                       title={`서식 복사 ${isMac ? "⇧⌘C" : "Ctrl+Shift+C"} · 두 번 클릭하면 계속 적용`}
                       data-text-selection-control onMouseDown={event => event.preventDefault()}
                       onClick={event => { if (event.detail < 2) { if (painterMode) setPainterMode(null); else copyFormat(); } }}
-                      onDoubleClick={() => setPainterMode(formatSample ? "repeat" : null)}><Paintbrush size={14} />서식 복사</button>
+                      onDoubleClick={() => setPainterMode(formatSample ? "repeat" : null)}>{classicHome ? <RibbonIcon name="paint"/> : <Paintbrush size={14} />}서식 복사</button>
                   </div>
                 </div>
                 <span className="group-label">클립보드</span>
@@ -4821,7 +4951,8 @@ export default function App() {
               <div className="ribbon-group slide-group">
                 <div className="tools-row">
                   <div className="menu-anchor">
-                    <Tool icon={<Plus size={24} />} onClick={() => addSlide()}>
+                    <Tool icon={classicHome ? <RibbonIcon name="newSlide"/> : <Plus size={24} />}
+                      title={`새 슬라이드 (${shortcut("M")})`} onClick={() => addSlide()}>
                       새 슬라이드
                     </Tool>
                     <button
@@ -4839,9 +4970,25 @@ export default function App() {
                   <div className="tools-stack">
                     <button aria-expanded={menu === "relayout"} onPointerDown={event => event.stopPropagation()}
                       title="레이아웃" onClick={() => setMenu(menu === "relayout" ? null : "relayout")}>
-                      <LayoutTemplate size={15}/>레이아웃<ChevronDown size={11}/>
+                      {classicHome ? <RibbonIcon name="layout"/> : <LayoutTemplate size={15}/>}레이아웃<ChevronDown size={11}/>
                     </button>
                     {menu === "relayout" && layoutMenu}
+                    {classicHome ? <>
+                      <button title="제목 및 내용 자리 표시자의 위치와 크기 복원"
+                        disabled={!slide.elements.some(e => e.prompt && !e.locked)}
+                        onClick={() => changeSlide(s => resetPlaceholderPositions(s, deck.width, deck.height))}>
+                        <RibbonIcon name="reset"/>다시 설정
+                      </button>
+                      <RibbonMenu label="슬라이드 관리" caption="슬라이드" icon={<RibbonIcon name="copy"/>}>
+                        <button onClick={duplicateCurrentSlide}><Copy size={15}/>슬라이드 복제</button>
+                        <button onClick={() => removeSlide()} disabled={selectedSlideIds.length === deck.slides.length}>
+                          <Trash2 size={15}/>슬라이드 삭제
+                        </button>
+                        <button onClick={() => changeSlide(s => ({...s, hidden: !s.hidden}))}>
+                          <EyeOff size={15}/>{slide.hidden ? "숨김 해제" : "슬라이드 숨기기"}
+                        </button>
+                      </RibbonMenu>
+                    </> : <>
                     <button onClick={duplicateCurrentSlide}>
                       <Copy size={14} />
                       복제
@@ -4853,6 +5000,7 @@ export default function App() {
                       <Trash2 size={14} />
                       삭제
                     </button>
+                    </>}
                   </div>
                 </div>
                 <span className="group-label">슬라이드</span>
@@ -4862,102 +5010,25 @@ export default function App() {
                 <span className="group-label">글꼴</span>
               </div>
 
-              <div className="ribbon-group">
-                <div className="tools-row align-tools">
-                  {(
-                    [
-                      ["left", AlignLeft, "왼쪽 정렬"],
-                      ["center", AlignCenter, "가운데 정렬"],
-                      ["right", AlignRight, "오른쪽 정렬"],
-                      ["justify", AlignJustify, "양쪽 맞춤"],
-                    ] as const
-                  ).map(([align, Icon, label]) => (
-                    <Tool
-                      key={align}
-                      small
-                      icon={<Icon size={18} />}
-                      title={label}
-                      preserveTextSelection
-                      active={
-                        (editing
-                          ? inlineTextStyle.align
-                          : textCapable ? uniformTextAlignment(selectedTextStyle) : undefined) === align
-                      }
-                      disabled={!textCapable}
-                      onClick={() => setTextStyle("align", align)}
-                    />
-                  ))}
-                </div>
-                <button
-                  className="ribbon-text-action"
-                  disabled={
-                    !textCapable ||
-                    selectedElement?.locked ||
-                    (selectedElement?.type === "table" && !editing)
-                  }
-                  data-text-selection-control
-                  onPointerDown={(event) => {
-                    if (editing) event.preventDefault();
-                  }}
-                  aria-pressed={
-                    selectedElement?.type === "text" &&
-                    hasTextBullets(selectedElement)
-                  }
-                  onClick={() => {
-                    if (editing) {
-                      document
-                        .querySelector(".editing-text")
-                        ?.dispatchEvent(
-                          new Event("slide-studio:toggle-bullets"),
-                        );
-                      return;
-                    }
-                    finish();
-                    setEditing(null);
-                    changeSlide((s) => ({
-                      ...s,
-                      elements: s.elements.map((e) =>
-                        selected.includes(e.id) &&
-                        !e.locked &&
-                        (e.type === "text" || e.type === "shape")
-                          ? toggleTextBullets(e)
-                          : e,
-                      ),
-                    }));
-                  }}
-                >
-                  • 글머리 기호
-                </button>
-                <button
-                  className="ribbon-text-action"
-                  disabled={!textCapable || selectedElement?.type === "table"}
-                  data-text-selection-control
-                  onPointerDown={(e) => {
-                    if (editing) e.preventDefault();
-                  }}
-                  onClick={() => {
-                    if (editing) {
-                      document
-                        .querySelector(".editing-text")
-                        ?.dispatchEvent(
-                          new Event("slide-studio:toggle-numbering"),
-                        );
-                      return;
-                    }
-                    changeSlide((s) => ({
-                      ...s,
-                      elements: s.elements.map((e) =>
-                        selected.includes(e.id) && !e.locked
-                          ? toggleTextNumbering(e)
-                          : e,
-                      ),
-                    }));
-                  }}
-                >
-                  1. 번호 매기기
-                </button>
+              <div className="ribbon-group paragraph-group">
+                {classicHome ? <ParagraphTools alignment={alignmentTools} lists={listTools}
+                  run={runHomeText} disabled={homeTextDisabled}
+                  box={selected.length === 1 && selectedElement?.type === "text" && !selectedElement.locked ? selectedElement : undefined}
+                  setBox={patch => { finish(); setEditing(null); updateSelected(patch); }}/>
+                  : <>{alignmentTools}{listTools}</>}
                 <span className="group-label">단락</span>
               </div>
+              {classicHome ?
+                <DrawingTools shape={shapeStyleTarget} selected={!!selected.length}
+                  pictures={selectedElement?.type === "image" ? imageTools : undefined}
+                  insert={kind => kind ? addElement("shape", kind) : addElement("text")}
+                  extra={addPreset} image={() => imageInput.current?.click()} shapeMenu={shapeMenu}
+                  expand={() => setMenu(menu === "shape" ? null : "shape")} expanded={menu === "shape"}
+                  layer={layerSelected} align={() => setMenu("align")} alignMenu={alignmentMenu}
+                  setFill={setShapeFill} setStroke={setShapeStroke} setWeight={setShapeStrokeWidth}
+                  style={patch => updateSelectedShapes(el => ({...el, ...patch}))}
+                  inspector={() => openInspector()}/>
+                : <>
               <div className="ribbon-group">
                 <div className="tools-row">
                   <Tool
@@ -4986,11 +5057,14 @@ export default function App() {
               </div>
               {formatGroup}
               {arrangeGroup}
+                </>}
               <div className="ribbon-group editing-group">
                 <div className="tools-stack">
-                  <button aria-label="선택 창" title="선택 창 Alt+F10" onClick={() => openInspector("layers")}><Layers size={15} />선택 창</button>
                   <button aria-label="찾기" title={`찾기 ${shortcut("F")}`} onClick={() => openFind()}><Search size={15} />찾기</button>
                   <button aria-label="바꾸기" title={`바꾸기 ${isMac ? "⇧⌘H" : "Ctrl+H"}`} onClick={() => openFind(true)}><Replace size={15} />바꾸기</button>
+                  {classicHome ? <SelectTools pane={() => openInspector("layers")}
+                    all={() => setSelected(expandGroups(slide.elements, slide.elements.filter(el => !isElementHidden(el)).map(el => el.id)))}/>
+                    : <button aria-label="선택 창" title="선택 창 Alt+F10" onClick={() => openInspector("layers")}><Layers size={15} />선택 창</button>}
                 </div>
                 <span className="group-label">편집</span>
               </div>

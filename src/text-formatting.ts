@@ -1,7 +1,7 @@
 import type { SlideElement, TextParagraph, TextRun } from "./types";
 import { editableText } from "./text-layout";
 export type InlineFormat = "bold" | "italic" | "underline";
-type TextFormat = InlineFormat | "color" | "fontFamily" | "fontSize" | "caps";
+type TextFormat = InlineFormat | "color" | "fontFamily" | "fontSize" | "caps" | "letterSpacing";
 type RunStyle = Pick<TextRun, TextFormat | "fontFamilyEastAsian">;
 const pendingSizes = new WeakMap<
   HTMLElement,

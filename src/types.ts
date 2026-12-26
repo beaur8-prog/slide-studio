@@ -199,6 +199,7 @@ export interface PptxSlideSource {
   transitionEdited?: boolean;
 }
 export interface SlideElement {
+  prompt?: "title" | "subtitle" | "body";
   id: string;
   pptxRef?: {
     source: string;

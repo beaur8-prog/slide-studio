@@ -66,9 +66,9 @@ test("a reopened editor window starts with a fresh title slide and old snapshots
   await page.evaluate(() => localStorage.setItem("test-window", "window-2"));
   await page.reload();
   await expect(page.locator(".thumbnail-button")).toHaveCount(1);
-  await expect(page.locator(".editable-slide [data-element-id]")).toHaveCount(3);
+  await expect(page.locator(".editable-slide [data-element-id]")).toHaveCount(2);
   await expect(page.locator('.editable-slide [data-type="text"]')).toHaveText([
-    "프레젠테이션 제목", "이야기의 시작을 적어보세요",
+    "제목을 입력하십시오", "부제목을 입력하십시오",
   ]);
   await expect(page.getByRole("textbox", { name: "발표자 노트", exact: true })).toHaveValue("");
   await page.getByTitle("내 프레젠테이션", { exact: true }).click();

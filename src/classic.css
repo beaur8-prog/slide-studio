@@ -1,0 +1,190 @@
+/* Windows-style workspace. Slide and print colors come from the document. */
+:root[data-chrome="light"] .office-shell:not(.android-editor) {
+  --chrome-title: #b7472a;
+  --chrome-ribbon: #f8f8f8;
+  --chrome-canvas: #e5e5e5;
+  --chrome-surface: #f3f3f3;
+  --chrome-hover: #e4e4e4;
+  --chrome-border: #c9c9c9;
+  --chrome-secondary: #525252;
+  --accent: #b7472a;
+  --accent-light: #fae4dc;
+  --thumbnail-scroll-track: #f1f1f1;
+  --thumbnail-scroll-thumb: #b5b5b5;
+}
+.office-shell:not(.android-editor) .topbar { gap: 12px; }
+.office-shell .topbar .document-title input { min-width: 40px; font-size: 13px; padding: 3px 5px; }
+.office-shell .topbar .header-actions { padding-right: 8px; border-right: 1px solid #ffffff50; }
+.office-shell .topbar .command-trigger { height: 29px; font-size: 12px; }
+.office-shell .topbar .command-trigger kbd { font-size: 11px; }
+.office-shell .topbar .document-actions .button { font-size: 12px; }
+[data-chrome="light"] .office-shell .topbar :is(.app-brand,.app-version,.document-title input,.save-indicator,.file-save-state,.icon-button,.button),
+[data-chrome="light"] .office-shell .topbar .save-indicator svg { color: #fff; }
+[data-chrome="light"] .office-shell .topbar .brand-mark { background: transparent; }
+[data-chrome="light"] .office-shell .topbar .button { background: #0001; border-color: #ffffff70; }
+[data-chrome="light"] .office-shell .topbar .command-trigger { background: #fff2; color: #fff; border-color: #ffffff60; }
+[data-chrome="light"] .office-shell .topbar .command-trigger:hover,
+[data-chrome="light"] .office-shell .topbar .document-title input:focus { color: #282828; background: white; }
+[data-chrome="light"] .office-shell .topbar :is(.button,.icon-button,.app-brand):hover { background: #8f361f; }
+.office-shell:not(.android-editor) .tabs { padding-left: 3px; height: 33px; }
+.office-shell .tabs > button, .office-shell .tabs > .menu-anchor > button { padding: 0 15px; font-size: 13px; white-space: nowrap; }
+[data-chrome="light"] .office-shell .tabs > button,
+[data-chrome="light"] .office-shell .tabs .file-tab { color: #fff; }
+[data-chrome="light"] .office-shell .tabs :is(button:hover,.format-pane-toggle[aria-pressed="true"]) { background: #94371e; }
+[data-chrome="light"] .office-shell .tabs > button.selected-tab { background: var(--chrome-ribbon); color: #a73a1c; }
+[data-chrome="light"] .office-shell .tabs > .selected-tab::after { display: none; }
+.office-shell .tabs .context-tab:not(.selected-tab) { background: #ffffff20; box-shadow: inset 0 2px 0 #ffdb9e; }
+.office-shell:not(.android-editor) .ribbon { height: 105px; padding: 6px 10px 4px; }
+.office-shell .ribbon .group-label { font-size: 11px; color: var(--chrome-secondary); }
+.office-shell .ribbon .tools-stack { gap: 1px; }
+.office-shell .ribbon .tools-stack > button { padding-block: 3px; min-height: 21px; }
+.office-shell .ribbon .tools-row > .tool:not(.small) { min-height: 63px; gap: 7px; }
+.office-shell .ribbon button > svg { stroke-width: 1.65; }
+.office-shell .ribbon .tool:not(.small) > svg { width: 27px; height: 27px; }
+[data-chrome="light"] .office-shell .ribbon {
+  --icon-blue: #346b9f;
+  --icon-orange: #b24724;
+  --icon-green: #297854;
+  --chrome-hover: #e6e6e6;
+}
+.office-shell .ribbon :is(.lucide-copy,.lucide-layout-template,.lucide-image,.lucide-table-2,.lucide-search,.lucide-shapes,.lucide-layers,.lucide-replace,.lucide-scissors,.lucide-panel-left,.lucide-grid-2x2) { color: var(--icon-blue); }
+.office-shell .ribbon :is(.lucide-clipboard-paste,.lucide-paintbrush,.lucide-trash-2,.lucide-monitor-play,.lucide-presentation,.lucide-play,.lucide-sticky-note,.lucide-chart-column) { color: var(--icon-orange); }
+.office-shell .ribbon :is(.lucide-check,.lucide-plus) { color: var(--icon-green); }
+[data-chrome="light"] .office-shell .ribbon .lucide-clipboard-paste { fill: #ffe2a1; }
+[data-chrome="light"] .office-shell .ribbon .lucide-clipboard-paste rect { fill: white; }
+[data-chrome="light"] .office-shell .ribbon .lucide-image { fill: #e8f2fd; }
+[data-chrome="light"] .office-shell .ribbon .lucide-image path { stroke: #41805c; }
+[data-chrome="light"] .office-shell .ribbon .lucide-shapes { fill: #dceafb; }
+[data-chrome="light"] .office-shell .ribbon .lucide-shapes circle { stroke: #b7472a; fill: #ffe4ca; }
+.office-shell .home-ribbon .slide-group .tool > svg { border: 1.5px solid var(--icon-blue, currentColor); width: 32px; height: 23px; padding: 2px; border-radius: 1px; }
+.office-shell .home-ribbon .tools-stack > button:hover:not(:disabled) { background: var(--chrome-hover); }
+.office-shell .home-ribbon .tools-stack > button:disabled { cursor: default; }
+.office-shell .home-ribbon .tool.small { border-radius: 1px; }
+.office-shell .ribbon .tool.active { background: var(--accent-light); outline-color: var(--accent); }
+.office-shell .ribbon .font-row :is(input,select) { font-size: 12px; }
+.office-shell .ribbon .theme-ribbon .group-label { display: block; }
+.office-shell .ribbon .layout-popover {
+  display: grid; grid-template-columns: 1fr 1fr; width: 295px;
+  padding: 9px; gap: 3px; top: 100%; border-radius: 1px;
+}
+.office-shell .layout-popover h4 { grid-column: 1 / -1; padding: 6px; font-size: 12px; }
+.office-shell .layout-popover > button { display: grid; justify-items: center; gap: 6px; padding: 10px 6px; font-size: 12px; }
+.office-shell .layout-popover .layout-sample {
+  display: grid; width: 104px; height: 59px; padding: 5px; gap: 3px; margin: 0;
+  grid-template-rows: 12px 1fr; border: 1px solid #999; background: white;
+}
+.layout-sample i { border: 1px dashed #929292; }
+.layout-sample i:first-child { grid-column: 1 / -1; }
+.layout-sample:not(.layout-two-column) i:last-child, .layout-blank i { display: none; }
+.layout-popover .layout-sample.layout-title { grid-template-rows: 16px 10px; align-content: center; padding-inline: 12px; }
+.office-shell .slide-sidebar .thumbnail-row.active .thumbnail-button { outline: 3px solid var(--accent); outline-offset: 0; }
+.office-shell .slide-sidebar .thumbnail-row.active .slide-number { color: var(--accent); font-weight: 600; }
+.office-shell .slide-sidebar .slide-number { font-size: 12px; }
+.office-shell .slide-sidebar .add-slide-button { border: 0; margin: 0 6px; height: 31px; }
+.office-shell .editor-column .canvas-topline { height: 19px; padding-inline: 14px; }
+.office-shell .notes-pane textarea { font-size: 14px; }
+.office-shell .statusbar { height: 28px; gap: 7px; }
+.office-shell .statusbar > button { padding-inline: 8px; height: 100%; }
+.office-shell .statusbar button[aria-pressed="true"] { background: var(--chrome-hover); color: var(--chrome-text); }
+.office-shell .statusbar input[type="range"] { width: 120px; appearance: none; height: 1px; background: var(--chrome-secondary); }
+.office-shell .statusbar input[type="range"]::-webkit-slider-thumb { appearance: none; width: 5px; height: 14px; background: var(--chrome-secondary); }
+.office-shell .statusbar input[type="range"]::-webkit-slider-thumb:hover { background: var(--accent); }
+@media (min-width: 1360px) {
+  .office-shell .home-ribbon .tool:not(.small), .office-shell .home-ribbon .tools-stack > button { font-size: 12px; }
+}
+@media (max-width: 1150px) {
+  .office-shell .tabs > button, .office-shell .tabs > .menu-anchor > button { padding-inline: 11px; }
+  .office-shell:not(.android-editor) .topbar { gap: 6px; }
+  .office-shell .topbar .command-trigger kbd { display: none; }
+  .office-shell .topbar .document-actions .button { font-size: 11px; }
+  .office-shell .home-ribbon .slide-group .tools-stack > button { font-size: 0; gap: 0; min-width: 29px; justify-content: center; }
+}
+
+/* File view uses a native dialog for focus containment and Escape. */
+.office-shell .backstage[open], .office-shell .backstage[open]:has(.hidden-output) {
+  position: fixed; inset: 40px 0 0; margin: 0; width: 100%; height: calc(100% - 40px);
+  max-width: none; max-height: none; padding: 0; border: 0;
+  display: grid; grid-template-columns: 248px 1fr; color: var(--chrome-text);
+  background: var(--chrome-field); font-size: 13px; text-align: left; overflow: hidden;
+}
+.office-shell .backstage::backdrop { background: transparent; }
+.file-rail { background: #b7472a; color: white; overflow-y: auto; padding-bottom: 14px; }
+.file-rail > button {
+  color: white; display: flex; align-items: center; width: 100%; gap: 13px; text-align: left;
+  min-height: 41px; font-size: 14px; padding: 7px 19px;
+}
+.file-rail > button > span { margin-left: auto; font-size: 11px; }
+.file-rail > button:hover, .file-rail > button:focus-visible { background: #92351c; }
+.file-rail > button.file-back {
+  width: 38px; height: 38px; min-height: 0; margin: 18px 19px; border-radius: 50%;
+  justify-content: center; padding: 0; border: 1.5px solid currentColor;
+}
+.file-rail hr { margin: 6px 20px; background: #ffffff55; height: 1px; border: 0; }
+.file-rail .file-current { color: white; margin: 20px 10px 0; font-size: 12px; }
+.file-rail .hidden-output { padding-left: 18px; }
+.file-details { min-width: 0; padding: 32px clamp(32px,5vw,88px); overflow: auto; }
+.file-details h1 { font-size: 29px; font-weight: 400; margin: 0 0 32px; }
+.file-details h2 { font-size: 19px; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }
+.file-details :is(p,.file-current) { font-size: 13px; margin: 6px 0; color: var(--chrome-secondary); padding: 0; max-width: 100%; }
+.file-overview {
+  display: flex; gap: 32px; align-items: center; padding-bottom: 35px;
+  border-bottom: 1px solid var(--chrome-border); margin-bottom: 30px;
+}
+.file-overview > div:last-child { min-width: 0; }
+.file-preview { box-shadow: 0 1px 6px #0002; border: 1px solid var(--chrome-border); pointer-events: none; }
+.browse-save { display: flex; gap: 9px; align-items: center; margin-top: 17px; padding: 8px 14px; border: 1px solid var(--chrome-border); }
+.file-details .library-grid { display: flex; flex-direction: column; gap: 0; max-height: none; overflow: visible; }
+.file-details .library-file {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px 12px; padding: 12px 8px;
+  height: auto; min-height: 0; background: none; border: 0; border-radius: 0; text-align: left; color: inherit;
+}
+.file-details .library-file svg { grid-row: 1 / 3; color: var(--accent); }
+.file-details .library-file small { grid-column: 2; color: var(--chrome-secondary); }
+.file-details .library-file:hover, .browse-save:hover { background: var(--chrome-hover); }
+
+.slide-prompt {
+  display: flex; flex-direction: column; width: 100%; height: 100%;
+  outline: calc(1px * var(--inverse-scale)) dashed #949494;
+  padding: 10px; line-height: 1.3; cursor: text; overflow: hidden;
+}
+@media print { .slide-prompt { display: none; } }
+@media (max-width: 1130px) {
+  .office-shell .insert-ribbon .ribbon-group { padding-inline: 4px; }
+  .office-shell .insert-ribbon .tool { min-width: 40px; padding-inline: 3px; font-size: 10px; }
+  .office-shell .insert-ribbon .tools-row { gap: 2px; }
+  .office-shell .insert-ribbon .tools-stack > button { padding-inline: 1px; }
+}
+.file-rail > button > span { white-space: nowrap; }
+
+
+/* The native caption buttons occupy the final 150 pixels. */
+.desktop-windows .topbar .header-actions { padding: 0; border: 0; gap: 3px; }
+.desktop-windows .header-actions .icon-button { width: 30px; height: 28px; }
+.desktop-windows .topbar .document-title {
+  position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% - 500px);
+  width: max-content; gap: 6px; font-size: 13px; line-height: 1.2; color: white;
+}
+.desktop-windows .topbar .document-title input {
+  field-sizing: content; width: auto; min-width: 3em; padding: 3px 1px;
+  text-align: right; color: inherit; font-size: inherit;
+}
+.desktop-windows .title-brand { white-space: nowrap; padding: 4px 2px; color: inherit; }
+.desktop-windows .title-brand:hover { text-decoration: underline; }
+.desktop-windows .topbar .document-title .save-indicator.saved { display: none; }
+.desktop-windows .topbar .file-save-state { font-size: 0; }
+.desktop-windows .topbar .file-save-state::before { content: "*"; font-size: 15px; }
+.desktop-windows .topbar .document-actions { gap: 12px; }
+.desktop-windows .topbar .app-version { opacity: .86; font-size: 11px; }
+.desktop-windows .tabs .command-search { margin: auto 8px; width: auto; }
+.desktop-windows .tabs .command-trigger {
+  padding: 0 8px; background: transparent; color: var(--chrome-text);
+  border: none; border-radius: 0; font-size: 12px; height: 30px;
+}
+[data-chrome="light"] .desktop-windows .tabs .command-trigger { color: white; }
+.desktop-windows .tabs .command-trigger:hover { background: #0002; }
+.desktop-windows .command-trigger kbd { display: none; }
+.desktop-windows .tabs .command-popover { top: 32px; z-index: 50; }
+@media(max-width: 1080px) {
+  .desktop-windows .tabs:has(.context-tab) .command-trigger span { display: none; }
+  .desktop-windows .tabs .command-popover { transform: translateX(-65%); }
+}

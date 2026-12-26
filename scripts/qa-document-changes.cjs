@@ -81,7 +81,7 @@ const { _electron: electron, expect } = require('@playwright/test');
     expect(page.isClosed()).toBe(false);
     expect(await app.evaluate(() => globalThis.__qaCloseWarnings)).toBe(1);
     result.checks.push('actual native close still warns and preserves an unsaved real edit');
-    await page.getByRole('button', { name: 'PPTX 저장', exact: true }).click();
+    await page.getByRole('button', { name: '빠른 저장', exact: true }).click();
     await expect(page.locator('.busy-backdrop')).toHaveCount(0); await clean();
     expect((await fs.stat(saved)).size).toBeGreaterThan(1000);
     await page.locator('.editable-slide').screenshot({ path: path.join(output, 'clean-after-save.png') });

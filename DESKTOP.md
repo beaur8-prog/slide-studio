@@ -8,7 +8,13 @@ The native application is generated at `release/Slide Studio.app`. Open it direc
 
 On Macs where Documents is managed by a File Provider, Finder may add metadata that causes strict signature verification of the copied `.app` to fail. The ZIP is created from the verified bundle before that copy; extract it into Applications for a clean install. Packaging also retains its verified temporary bundle, whose exact path is written to `release/BUILD.json` and printed by the build command.
 
-The editor runs locally, with no account or PowerPoint installation required. File → Open reads `.slide` and `.pptx` files. File → Save exports the editable Slide Studio project; the Export commands write PowerPoint or PDF files. These commands use native dialogs. Files are limited to 256 MiB, with separate limits for expanded archive contents, images and objects. Autosave is stored in the app's local profile at `~/Library/Application Support/Slide Studio` on macOS or `%APPDATA%/Slide Studio` on Windows. Linux uses `$XDG_CONFIG_HOME/Slide Studio`, defaulting to `~/.config/Slide Studio`.
+The editor runs locally, with no account or PowerPoint installation required. File → Open reads `.slide` and `.pptx` files. Save and Save As write an editable PowerPoint presentation (.pptx). Older .slide files remain readable. Saving a legacy document prompts for a PPTX destination. PDF is a separate export. These commands use native dialogs. Files are limited to 256 MiB, with separate limits for expanded archive contents, images and objects. Autosave is stored in the app's local profile at `~/Library/Application Support/Slide Studio` on macOS or `%APPDATA%/Slide Studio` on Windows. Linux uses `$XDG_CONFIG_HOME/Slide Studio`, defaulting to `~/.config/Slide Studio`.
+
+## Windows workspace
+
+The Windows editor starts with a light ribbon and a white title slide. Select the moon or sun in the title bar to change the editor theme. The title and subtitle prompts are editor-only. Click once to start typing. The Home layout gallery changes the current slide, and the arrow beside New Slide inserts a slide with a chosen layout.
+
+The title bar contains Save, Undo, Redo and Start from Beginning. The File view (Alt+F) shows the current slide, file location and recent presentations. Press Esc to return. Use Alt+Q for command search, Ctrl+F1 to toggle the ribbon, F5 to present from the beginning and Shift+F5 to present from the current slide. Selecting an object reveals a contextual tab.
 
 ## Editing multiple presentations
 

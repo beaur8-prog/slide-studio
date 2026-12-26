@@ -83,10 +83,10 @@ test("all save commands create PPTX, legacy documents remain readable and repeat
       await page
         .getByRole("button", { name: "빠른 저장", exact: true })
         .click();
-    if (command === "button")
-      await page
-        .getByRole("button", { name: "PPTX 저장", exact: true })
-        .click();
+    if (command === "button") {
+      await page.getByRole("button", { name: "파일", exact: true }).click();
+      await page.locator(".file-popover").getByRole("button", { name: /^PPTX 저장/ }).click();
+    }
     if (command === "native")
       await page.evaluate(() => (window as any).__saving.menu("save"));
     if (command === "search") {

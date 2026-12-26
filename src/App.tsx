@@ -39,6 +39,7 @@ import {
 import type { CSSProperties, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
+  ArrowLeft, FilePenLine, MonitorPlay, ClipboardCheck, BookOpen,
   AArrowUp,
   AArrowDown,
   AlignCenter,
@@ -228,7 +229,17 @@ type History = {
   future: Deck[];
   textUndo?: TextUndoSession;
 };
-type Tab = "home" | "insert" | "design" | "transitions" | "slideshow" | "view";
+type Tab = "home" | "insert" | "design" | "transitions" | "slideshow" | "review" | "view" | "help" | "format";
+const ribbonTabs: [Tab, string, string][] = [
+  ["home", "홈", "H"], ["insert", "삽입", "N"], ["design", "디자인", "G"],
+  ["transitions", "전환", "K"], ["slideshow", "슬라이드 쇼", "S"],
+  ["review", "검토", "R"], ["view", "보기", "W"], ["help", "도움말", "Y"],
+];
+const pptxName = (name: string) => (name.trim().replace(/(?:\.(?:pptx|slide))+$/i, "") || "프레젠테이션1") + ".pptx";
+const contextualLabels = {
+  text: "도형 서식", shape: "도형 서식", image: "그림 서식", table: "표 디자인",
+  chart: "차트 디자인", video: "비디오 서식", audio: "오디오 서식",
+};
 type Modal =
   | "updates"
   | "recovery"
@@ -366,10 +377,12 @@ function ColorField({
 }
 
 function LibraryContents({
+  compact = false,
   onOpen,
   onNew,
   notify,
 }: {
+  compact?: boolean;
   onOpen: (id: string) => Promise<void>;
   onNew: () => void;
   notify: (message: string) => void;
@@ -407,18 +420,20 @@ function LibraryContents({
   };
   return (
     <>
+      {compact ? <h2>최근 항목</h2> : <>
       <div className="dialog-eyebrow">YOUR WORKSPACE</div>
       <h2>내 프레젠테이션</h2>
       <p>최근에 열거나 저장한 실제 파일입니다. 삭제되거나 이동한 파일은 제외합니다.</p>
+      </>}
       {documents === null && (
         <p role="status">최근 파일을 확인하고 있습니다.</p>
       )}
       {documents?.length === 0 && <p>최근 파일이 없습니다. 파일을 열거나 PPTX로 저장하면 여기에 표시됩니다.</p>}
       <div className="library-grid">
-        <button className="library-new" onClick={onNew}>
+        {!compact && <button className="library-new" onClick={onNew}>
           <Plus size={27} />
           <strong>새 프레젠테이션</strong>
-        </button>
+        </button>}
         {documents?.map((file) => (
           <button key={file.id} className="library-file" title={file.path}
             aria-label={`파일 열기: ${file.name}`}
@@ -460,13 +475,15 @@ export default function App() {
   const updates = useAppUpdates();
   const printRendering = usePrintRendering();
   const [includeHidden, setIncludeHidden] = useState(false);
+  const windowsEditor = window.desktop?.platform === "win32";
+  const newDeckTheme = windowsEditor ? "office" : "studio";
   const [history, setHistory] = useState<History>(() => ({
     past: [],
     present: (() => {
       const initial = window.desktop?.initialLayout;
       if (initial === "sample") return sampleDeck();
-      const next = blankDeck();
-      if (initial && initial !== "title") next.slides = [newSlide(initial)];
+      const next = blankDeck(newDeckTheme);
+      if (initial && initial !== "title") next.slides = [newSlide(initial, next.theme)];
       return next;
     })(),
     future: [],
@@ -644,6 +661,10 @@ export default function App() {
       setTableSelection({ ...activeTableSelection, anchor, focus });
   }, [selected, selectedElement, activeId, tableSelection]);
   const [tab, setTab] = useState<Tab>("home");
+  const contextLabel = selectedElement ? contextualLabels[selectedElement.type] : undefined;
+  useEffect(() => {
+    if (tab === "format" && !contextLabel) setTab("home");
+  }, [tab, contextLabel]);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [findReplacement, setFindReplacement] = useState("");
@@ -704,7 +725,7 @@ export default function App() {
     "footer" | "date" | "number"
   >("footer");
   const [warnings, setWarnings] = useState<string[]>([]);
-  const [menu, setMenu] = useState<"file" | "layout" | "shape" | "align" | null>(null);
+  const [menu, setMenu] = useState<"file" | "layout" | "relayout" | "shape" | "align" | null>(null);
   const [objectMenu, setObjectMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -734,6 +755,7 @@ export default function App() {
   const [smartGuides, setSmartGuides] = useState(true);
   const [guides, setGuides] = useState(false);
   const [sorter, setSorter] = useState(false);
+  useEffect(() => { if (sorter && tab === "format") setTab("home"); }, [sorter, tab]);
   const [inspectorVisible, setInspectorVisible] = useState(false);
   const [inspectorMode, setInspectorMode] = useState<"format" | "layers">("format");
   const openInspector = (mode: "format" | "layers" = "format") => {
@@ -742,14 +764,13 @@ export default function App() {
   };
   const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const [rulerVisible, setRulerVisible] = useState(false);
+  const themePreference = window.desktop?.platform === "win32" ? "slide-studio-windows-theme" : "slide-studio-chrome";
   const [chromeTheme, setChromeTheme] = useState<"dark" | "light">(() => {
+    const fallback = window.desktop?.platform === "win32" ? "light" : "dark";
     try {
-      return localStorage.getItem("slide-studio-chrome") === "light"
-        ? "light"
-        : "dark";
-    } catch {
-      return "dark";
-    }
+      const saved = localStorage.getItem(themePreference);
+      return saved === "light" || saved === "dark" ? saved : fallback;
+    } catch { return fallback; }
   });
   const [presenting, setPresenting] = useState(false);
   const [androidPresentationZoom, setAndroidPresentationZoom] = useState<AndroidZoomView>(ANDROID_FIT_VIEW);
@@ -848,7 +869,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.chrome = chromeTheme;
     try {
-      localStorage.setItem("slide-studio-chrome", chromeTheme);
+      localStorage.setItem(themePreference, chromeTheme);
     } catch {
       /* Optional preference storage. */
     }
@@ -1453,6 +1474,22 @@ export default function App() {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
+  // Ribbon access keys also work while typing into a text box.
+  useEffect(() => {
+    if (androidRuntime || presenting || busy || modal || pendingInk || objectMenu || textMenu || colorPalette || slideMenu) return;
+    const access = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+      const key = event.code.replace(/^Key/, "");
+      const match = ribbonTabs.find(([, , letter]) => letter === key);
+      if (key !== "F" && !match) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(key === "F" ? "file" : null);
+      if (match) { setTab(match[0]); setRibbonCollapsed(false); }
+    };
+    window.addEventListener("keydown", access, true);
+    return () => window.removeEventListener("keydown", access, true);
+  }, [presenting, busy, modal, pendingInk, objectMenu, textMenu, colorPalette, slideMenu]);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -1472,7 +1509,7 @@ export default function App() {
     return withinCapacity({ elements: { [slide.id]: count } });
   };
   const addSlide = (chosen = "content") => {
-    const next = newSlide(chosen, deck.theme, deck.width, deck.height);
+    const next = newSlide(chosen, deck.theme === "imported" ? newDeckTheme : deck.theme, deck.width, deck.height);
     if (!withinCapacity({ slides: [next] })) return;
     commit((d) => {
       const slides = [...d.slides];
@@ -1512,7 +1549,7 @@ export default function App() {
     selectSlide(remaining[Math.min(activeIndex, remaining.length - 1)].id);
   };
   const applySlideLayout = (layout: string) => {
-    const next = newSlide(layout, deck.theme, deck.width, deck.height);
+    const next = newSlide(layout, deck.theme === "imported" ? newDeckTheme : deck.theme, deck.width, deck.height);
     const content = slide.elements.filter((e) => e.type === "text");
     let index = 0;
     const slots = next.elements.map((e) => {
@@ -1521,9 +1558,9 @@ export default function App() {
       return old ? { ...e, text: old.text, paragraphs: old.paragraphs, field: old.field } : e;
     });
     // Preserve every source object; reflow text into the new slots and retain artwork.
-    const elements = layout === "blank" ? slide.elements : [
+    const elements = layout === "blank" ? slide.elements.filter(e => !e.prompt || e.text || e.field || e.locked) : [
       ...slots,
-      ...slide.elements.filter((e) => !content.slice(0, index).includes(e)),
+      ...slide.elements.filter((e) => !content.slice(0, index).includes(e) && (!e.prompt || e.text || e.field || e.locked)),
     ];
     if (!canAddElements(elements.length - slide.elements.length)) return;
     finish();
@@ -2178,7 +2215,7 @@ export default function App() {
     if (androidRuntime && window.slideStudioAndroid?.saveFile) {
       return window.slideStudioAndroid.saveFile({ name, data, type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
     }
-    const url = URL.createObjectURL(new Blob([new Uint8Array(data)]));
+    const url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = name;
@@ -2213,7 +2250,7 @@ export default function App() {
         [...losses].map(message => "• " + message).join("\n") +
         "\n\n원본을 유지하려면 취소하세요. 이 내용을 제외한 PPTX를 저장하시겠습니까?",
       )) return;
-      if (await saveBytes(`${snapshot.name}.pptx`, bytes, saveAs, snapshot.id)) {
+      if (await saveBytes(pptxName(snapshot.name), bytes, saveAs, snapshot.id)) {
         if (documentRef.current.id === snapshot.id) setFileSnapshot(snapshot);
         notify("PPTX 파일을 저장했습니다.");
       }
@@ -2385,6 +2422,12 @@ export default function App() {
       setOpenRequestVersion(version => version + 1);
     });
   }, [requestedFile, ready, busy, modal, presenting]);
+  const openRecent = async (id: string) => {
+    const file = await window.desktop?.openRecentFile?.(id);
+    setMenu(null);
+    if (file) await readFile(file.name, file.data, file.context);
+    else setModal(null);
+  };
   const showLibrary = () => {
     setModal("library");
     setMenu(null);
@@ -2408,8 +2451,8 @@ export default function App() {
     try {
       if (androidRuntime) await preserveAndroidRecovery();
       if (!androidReadOnly) await saveAutosave(deck);
-      const next = isSample ? sampleDeck() : blankDeck();
-      if (!isSample) next.slides = [newSlide(layout)];
+      const next = isSample ? sampleDeck() : blankDeck(newDeckTheme);
+      if (!isSample) next.slides = [newSlide(layout, next.theme)];
       replaceDeck(next);
       if (androidRuntime) { mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet); }
       notify("새 프레젠테이션을 만들었습니다.");
@@ -2808,6 +2851,12 @@ export default function App() {
         return;
       }
       if (pendingInk || (modal && (e.key !== "Escape" || modal === "chart" || modal === "table"))) return;
+      if (menu === "file" && e.key === "Escape") {
+        e.preventDefault();
+        setMenu(null);
+        document.querySelector<HTMLButtonElement>(".file-tab")?.focus();
+        return;
+      }
       if (e.key === "F12" && !cmd && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         void savePptx(true);
@@ -3360,7 +3409,7 @@ export default function App() {
         runToolbarHistory(action);
         return;
       }
-      if (action === "new") setModal("new");
+      if (action === "new") { setMenu(null); setModal("new"); }
       if (action === "open") void openProject();
       if (action === "save") void savePptx();
       if (action === "save-as") void savePptx(true);
@@ -3886,20 +3935,86 @@ export default function App() {
       </div>
     </div>
   );
+  const formatGroup = (
+    <>{selectedElement?.type === "image" ? <div className="ribbon-group">{imageTools}<span className="group-label">그림 서식</span></div> : <div className="ribbon-group shape-format-group" role="group" aria-label="도형 서식">
+                <div className="shape-format-controls">
+                  <label>
+                    채우기
+                    <input type="color" aria-label="도형 채우기 색"
+                      value={shapeStyleTarget?.fill && shapeStyleTarget.fill !== "transparent" ? shapeStyleTarget.fill : "#FFFFFF"}
+                      disabled={shapeStylesDisabled}
+                      onChange={(event) => setShapeFill(event.target.value)} />
+                  </label>
+                  <label>
+                    <input type="checkbox" aria-label="도형 채우기 없음"
+                      checked={shapeStyleTarget?.fill === "transparent" && !shapeStyleTarget.imageFill}
+                      disabled={shapeStylesDisabled}
+                      onChange={(event) => setShapeFill(event.target.checked ? "transparent" : DEFAULT_SHAPE_FILL)} />
+                    채우기 없음
+                  </label>
+                  <label>
+                    선 색
+                    <input type="color" aria-label="도형 선 색"
+                      value={shapeStyleTarget?.stroke && shapeStyleTarget.stroke !== "transparent" ? shapeStyleTarget.stroke : "#233D35"}
+                      disabled={shapeStylesDisabled}
+                      onChange={(event) => setShapeStroke(event.target.value)} />
+                  </label>
+                  <label className="shape-line-width">
+                    두께
+                    <NumberInput aria-label="도형 선 두께"
+                      key={selected.join(",")}
+                      value={shapeStyleTarget?.strokeWidth || 0}
+                      min={0} max={30} step={0.5}
+                      disabled={shapeStylesDisabled}
+                      onChange={setShapeStrokeWidth} />
+                  </label>
+                </div>
+                <span className="group-label">도형 서식</span>
+              </div>}</>
+  );
+  const arrangeGroup = (
+              <div className="ribbon-group arrange-group">
+                <div className="tools-stack">
+                  <button
+                    disabled={!selected.length}
+                    onClick={() => layerSelected("front")}
+                  >
+                    <ArrowUpToLine size={15} />맨 앞으로
+                  </button>
+                  <button
+                    disabled={!selected.length}
+                    onClick={() => layerSelected("back")}
+                  >
+                    <ArrowDownToLine size={15} />맨 뒤로
+                  </button>
+                  <div className="menu-anchor">
+                    <button id="object-align-trigger" aria-haspopup="menu" aria-expanded={menu === "align"}
+                      disabled={!selected.length} onPointerDown={event=>event.stopPropagation()}
+                      onClick={()=>setMenu(menu === "align" ? null : "align")}>
+                      <AlignLeft size={15}/>개체 맞춤<ChevronDown size={12}/>
+                    </button>
+                    {menu === "align" && <ObjectAlignMenu count={selectionUnits(slide.elements, selected).filter(unit=>!unit.locked).length}
+                      scope={alignScope} onScope={setAlignScope} onAction={alignElements}
+                      onClose={()=>{setMenu(null); document.getElementById("object-align-trigger")?.focus({preventScroll:true});}}/>}
+                  </div>
+                </div>
+                <span className="group-label">정렬</span>
+              </div>
+  );
   const layoutMenu = (
     <div
       className="popover layout-popover"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <h4>새 슬라이드 레이아웃</h4>
+      <h4>{menu === "relayout" ? "슬라이드 레이아웃" : "새 슬라이드 레이아웃"}</h4>
       {[
         ["title", "제목 슬라이드"],
         ["content", "제목 및 내용"],
         ["two-column", "두 개의 내용"],
         ["blank", "빈 슬라이드"],
       ].map(([id, label]) => (
-        <button key={id} onClick={() => addSlide(id)}>
-          <LayoutTemplate size={17} />
+        <button key={id} onClick={() => menu === "relayout" ? applySlideLayout(id) : addSlide(id)}>
+          <span className={"layout-sample layout-" + id} aria-hidden="true"><i/><i/><i/></span>
           {label}
         </button>
       ))}
@@ -4136,194 +4251,9 @@ export default function App() {
         <LoaderCircle className="spin" size={20} />
       </div>
     );
-  return (
-    <>
-      {androidReadOnly ? <AndroidReader ref={androidReader} deck={deck} index={activeIndex}
-        home={androidHome} hasDocument={androidHasDocument} version={appVersion}
-        dirty={hasFileChanges} warnings={warnings} canShare={androidHasOriginal} disabled={!!busy || !!modal || presenting || !!pendingInk}
-        hasRecovery={!!androidRecovery} hasBackups={hasRecoveryBackups || autosaveBlocked}
-        onRecover={() => {
-          if (!androidRecovery || !canReplaceDocument()) return;
-          replaceDeck(androidRecovery); setFileSnapshot(null); setAndroidRecovery(null);
-          mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet);
-        }} onBackups={() => setModal("recovery")}
-        onHome={setAndroidHome} onOpen={() => void openProject()} onNew={() => void createDocument()}
-        onSelect={index => { const target = deck.slides[index]; if (target) selectSlide(target.id); }}
-        onEdit={() => void enterAndroidEdit()} onPresent={() => startPresent()}
-        onShare={() => void shareAndroidOriginal()} onDownload={downloadAndroidOriginal} onSave={() => void savePptx()}
-        onPrint={() => void printDeck()}
-      /> :
-      <div
-        className={`app-shell office-shell ${androidRuntime ? `android-editor ${androidTablet ? "android-editor-tablet" : "android-editor-phone"}` : ""} ${window.desktop?.platform === "win32" ? "desktop-windows" : ""} ${painterMode ? "format-painting" : ""}`}
-        inert={presenting}
-        onPointerDownCapture={event => {
-          if (!painterMode || !formatSample || event.button !== 0 || modal || busy) return;
-          const target = event.target instanceof Element ? event.target : null;
-          const item = target?.closest<HTMLElement>(".editable-slide [data-element-id]");
-          if (!item || target?.closest(".editing-text")) return;
-          const id = item.dataset.elementId!;
-          event.preventDefault(); event.stopPropagation();
-          pasteFormat(selected.includes(id) ? selected : expandGroups(slide.elements, [id]), true);
-        }}
-        onPointerUpCapture={event => {
-          if (!painterMode || !(event.target instanceof Element) || !event.target.closest(".editing-text")) return;
-          requestAnimationFrame(() => {
-            const host = document.querySelector<HTMLElement>(".editing-text");
-            const selection = host && captureTextSelection(host);
-            if (selection && !selection.range.collapsed) pasteFormat();
-          });
-        }}
-      >
-        {androidPhoneEditor && <AndroidEditorBar ref={androidEditor} name={deck.name} dirty={hasFileChanges}
-          disabled={!!busy || !!modal || presenting || !!pendingInk} canUndo={!!history.past.length || inlineUndoAvailable || pendingPreview}
-          canRedo={!!history.future.length || inlineRedoAvailable} fontTools={fontTools}
-          canEditText={!!selectedElement && ["text", "shape"].includes(selectedElement.type) && !selectedElement.locked}
-          onEditText={() => { if (selectedElement) { begin(); setEditing(selectedElement.id); } }}
-          onPresent={startPresent} onPrint={() => void printDeck()}
-          designTools={<>
-            {THEMES.map(theme => <button key={theme.id} aria-pressed={deck.theme === theme.id} onClick={() => applyTheme(theme.id)}>
-              <span className="android-theme-swatch" style={{ background: theme.background, color: theme.text }}>Aa</span>{theme.name}
-            </button>)}
-            <button onClick={() => resizeDeck(1280, deck.height === 720 ? 960 : 720)}>비율 {Math.abs(deck.width / deck.height - 16 / 9) < 0.02 ? "16:9" : "4:3"}</button>
-          </>}
-          transitionTools={<>
-            {([ ["none", "없음"], ["fade", "페이드"] ] as const).map(([value, label]) =>
-              <button key={value} aria-pressed={slide.transition === value} onClick={() => changeSlide(s => replaceSlideTransition(s, value))}>{label}</button>)}
-            <button onClick={() => commit(d => ({ ...d, slides: d.slides.map(s => replaceSlideTransition(s, slide.transition)) }))}>모두 적용</button>
-          </>}
-          viewTools={<>
-            <button aria-pressed={!sorter} onClick={() => setSorter(false)}>기본 보기</button>
-            <button aria-pressed={sorter} onClick={() => setSorter(true)}>여러 슬라이드</button>
-            <button aria-pressed={rulerVisible} onClick={() => setRulerVisible(value => !value)}>눈금자</button>
-            <button aria-pressed={guides} onClick={() => setGuides(value => !value)}>가운데 안내선</button>
-          </>}
-          insertTools={<>
-            {([ ["rect", "사각형"], ["ellipse", "타원"], ["triangle", "삼각형"], ["right-arrow", "블록 화살표"] ] as const).map(([kind, label]) =>
-              <button key={kind} onClick={() => addElement("shape", kind as ShapeKind)}>{label}</button>)}
-            <button onClick={() => openTable()}>표</button>
-          </>}
-          slideTools={<div className="android-insert-actions">
-            <button onClick={() => setSorter(value => !value)}>전체 슬라이드 보기</button>
-            <button disabled={!activeIndex} onClick={() => selectSlide(deck.slides[activeIndex - 1].id)}>이전 장 선택</button>
-            <button disabled={activeIndex >= deck.slides.length - 1} onClick={() => selectSlide(deck.slides[activeIndex + 1].id)}>다음 장 선택</button>
-            <button onClick={() => copySelection(undefined, true)}>슬라이드 복사</button>
-            <button disabled={!clipboard.current.slides?.length && !clipboard.current.slide} onClick={pasteSelection}>슬라이드 붙여넣기</button>
-            <button onClick={duplicateCurrentSlide}>슬라이드 복제</button>
-            <button disabled={deck.slides.length <= 1} onClick={() => removeSlide()}>슬라이드 삭제</button>
-            <button disabled={!activeIndex} onClick={() => commit(d => ({ ...d, slides: stepSlides(d.slides, selectedSlideIds, -1) }))}>슬라이드 앞으로 이동</button>
-            <button disabled={activeIndex >= deck.slides.length - 1} onClick={() => commit(d => ({ ...d, slides: stepSlides(d.slides, selectedSlideIds, 1) }))}>슬라이드 뒤로 이동</button>
-            <button onClick={() => selectSlideInsertion(deck.slides[activeIndex].id)}>현재 장 앞에 삽입</button>
-            <button onClick={() => selectSlideInsertion(deck.slides[activeIndex + 1]?.id ?? null)}>현재 장 뒤에 삽입</button>
-            <span role="status">삽입 위치: {slideInsertIndex + 1}번째</span>
-          </div>}
-          shapeTools={<div className="shape-format-controls">
-            <ColorField label="도형 채우기" value={shapeStyleTarget?.fill ?? DEFAULT_SHAPE_FILL} onChange={setShapeFill} />
-            <button disabled={shapeStylesDisabled} onClick={() => setShapeFill("transparent")}>채우기 없음</button>
-            <ColorField label="도형 선 색" value={shapeStyleTarget?.stroke ?? "#000000"} onChange={setShapeStroke} />
-            <NumberField label="도형 선 두께" value={shapeStyleTarget?.strokeWidth ?? 3} min={0} max={100} onChange={setShapeStrokeWidth} disabled={shapeStylesDisabled} />
-          </div>}
-          selectionTools={<div className="android-insert-actions">
-            {slide.elements.map(item => <button key={item.id} aria-pressed={selected.includes(item.id)} onClick={() => { finish(); setEditing(null); setSelected([item.id]); }}>{item.text?.slice(0, 45) || item.alt || item.type}{item.locked ? " (잠금)" : ""}</button>)}
-            <button disabled={!selected.length} onClick={() => copySelection()}>개체 복사</button>
-            <button disabled={!selected.length} onClick={duplicateSelected}>개체 복제</button>
-            <button disabled={!selected.length} onClick={removeSelected}>개체 삭제</button>
-          </div>}
-          onDone={leaveAndroidEdit} onSave={() => void savePptx()} onOpen={() => void openProject()}
-          onUndo={() => runToolbarHistory("undo")} onRedo={() => runToolbarHistory("redo")}
-          onText={() => addElement("text")} onImage={() => imageInput.current?.click()} onSlide={() => addSlide()}
-          onNotes={() => setNotesVisible(value => !value)} onFormat={() => setInspectorVisible(value => !value)}
-        />}
-        <header className="topbar">
-          <button
-            className="app-brand"
-            onClick={() => void showLibrary()}
-            title="내 프레젠테이션"
-          >
-            <span className="brand-mark">
-              <Presentation size={21} />
-            </span>
-            <span className="brand-name">
-              Slide<span className="brand-light"> Studio</span>
-            </span>
-            <small className="app-version" aria-label={`앱 버전 ${appVersion}`}>v{appVersion}</small>
-          </button>
-          <div className="top-separator" />
-          <div className="document-title">
-            <input
-              aria-label="프레젠테이션 이름"
-              title={fileContext?.path ?? "아직 파일로 저장하지 않은 프레젠테이션"}
-              value={deck.name}
-              maxLength={100}
-              onChange={(e) => commit((d) => ({ ...d, name: e.target.value }))}
-              onBlur={() => {
-                if (!deck.name.trim())
-                  commit((d) => ({ ...d, name: "제목 없는 프레젠테이션" }));
-              }}
-            />
-            <span
-              className={`save-indicator ${saveStatus}${hasFileChanges ? " file-dirty" : ""}`}
-              aria-label={saveStatus === "saved" && hasFileChanges ? "PPTX 미저장, 복구본 저장됨" : undefined}
-              title={
-                saveStatus === "saved"
-                  ? hasFileChanges
-                    ? "현재 창의 복구용 임시 저장입니다. 내용을 보관하려면 PPTX로 저장해 주세요."
-                    : "현재 창의 내용이 저장되었습니다"
-                  : saveStatus === "saving"
-                    ? "변경 사항을 저장하고 있습니다"
-                    : "자동 저장 실패. 파일로 저장해 주세요."
-              }
-            >
-              {saveStatus === "saved" ? (
-                hasFileChanges ? <AlertCircle size={13} /> : <CheckCircle2 size={13} />
-              ) : saveStatus === "saving" ? (
-                <LoaderCircle size={13} className="spin" />
-              ) : (
-                <AlertCircle size={13} />
-              )}
-              <span>
-                {saveStatus === "saved"
-                  ? "저장됨"
-                  : saveStatus === "saving"
-                    ? "저장 중"
-                    : "저장 실패"}
-              </span>
-            </span>
-            {hasFileChanges && <strong className="file-save-state">PPTX 미저장</strong>}
-          </div>
-          <div className="header-actions">
-            <button
-              className="icon-button quick-save"
-              aria-label="빠른 저장"
-              title={`PPTX 저장 ${shortcut("S")}`}
-              onClick={() => void savePptx()}
-            >
-              <Save size={16} />
-            </button>
-            <button
-              className="icon-button"
-              aria-label="실행 취소"
-              title={`실행 취소 ${shortcut("Z")}`}
-              disabled={!history.past.length && !inlineUndoAvailable && !pendingPreview}
-              data-text-selection-control
-              onPointerDown={(event) => { if (editing) event.preventDefault(); }}
-              onClick={() => runToolbarHistory("undo")}
-            >
-              <Undo2 size={17} />
-            </button>
-            <button
-              className="icon-button"
-              aria-label="다시 실행"
-              title={`다시 실행 ${isMac ? "⇧⌘Z" : "Ctrl+Y"}`}
-              disabled={!inlineRedoAvailable && (!history.future.length || inlineUndoAvailable || pendingPreview)}
-              data-text-selection-control
-              onPointerDown={(event) => { if (editing) event.preventDefault(); }}
-              onClick={() => runToolbarHistory("redo")}
-            >
-              <Redo2 size={17} />
-            </button>
-          </div>
-          <CommandSearch
-            enabled={!presenting && !modal && !busy}
+  const commandSearch = (
+    <CommandSearch
+            enabled={!presenting && !modal && !busy && menu !== "file"}
             commands={[
               {
                 id: "new-slide",
@@ -4464,7 +4394,205 @@ export default function App() {
               })),
             ]}
           />
+  );
+  return (
+    <>
+      {androidReadOnly ? <AndroidReader ref={androidReader} deck={deck} index={activeIndex}
+        home={androidHome} hasDocument={androidHasDocument} version={appVersion}
+        dirty={hasFileChanges} warnings={warnings} canShare={androidHasOriginal} disabled={!!busy || !!modal || presenting || !!pendingInk}
+        hasRecovery={!!androidRecovery} hasBackups={hasRecoveryBackups || autosaveBlocked}
+        onRecover={() => {
+          if (!androidRecovery || !canReplaceDocument()) return;
+          replaceDeck(androidRecovery); setFileSnapshot(null); setAndroidRecovery(null);
+          mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet);
+        }} onBackups={() => setModal("recovery")}
+        onHome={setAndroidHome} onOpen={() => void openProject()} onNew={() => void createDocument()}
+        onSelect={index => { const target = deck.slides[index]; if (target) selectSlide(target.id); }}
+        onEdit={() => void enterAndroidEdit()} onPresent={() => startPresent()}
+        onShare={() => void shareAndroidOriginal()} onDownload={downloadAndroidOriginal} onSave={() => void savePptx()}
+        onPrint={() => void printDeck()}
+      /> :
+      <div
+        className={`app-shell office-shell ${androidRuntime ? `android-editor ${androidTablet ? "android-editor-tablet" : "android-editor-phone"}` : ""} ${window.desktop?.platform === "win32" ? "desktop-windows" : ""} ${painterMode ? "format-painting" : ""}`}
+        inert={presenting}
+        onPointerDownCapture={event => {
+          if (!painterMode || !formatSample || event.button !== 0 || modal || busy) return;
+          const target = event.target instanceof Element ? event.target : null;
+          const item = target?.closest<HTMLElement>(".editable-slide [data-element-id]");
+          if (!item || target?.closest(".editing-text")) return;
+          const id = item.dataset.elementId!;
+          event.preventDefault(); event.stopPropagation();
+          pasteFormat(selected.includes(id) ? selected : expandGroups(slide.elements, [id]), true);
+        }}
+        onPointerUpCapture={event => {
+          if (!painterMode || !(event.target instanceof Element) || !event.target.closest(".editing-text")) return;
+          requestAnimationFrame(() => {
+            const host = document.querySelector<HTMLElement>(".editing-text");
+            const selection = host && captureTextSelection(host);
+            if (selection && !selection.range.collapsed) pasteFormat();
+          });
+        }}
+      >
+        {androidPhoneEditor && <AndroidEditorBar ref={androidEditor} name={deck.name} dirty={hasFileChanges}
+          disabled={!!busy || !!modal || presenting || !!pendingInk} canUndo={!!history.past.length || inlineUndoAvailable || pendingPreview}
+          canRedo={!!history.future.length || inlineRedoAvailable} fontTools={fontTools}
+          canEditText={!!selectedElement && ["text", "shape"].includes(selectedElement.type) && !selectedElement.locked}
+          onEditText={() => { if (selectedElement) { begin(); setEditing(selectedElement.id); } }}
+          onPresent={startPresent} onPrint={() => void printDeck()}
+          designTools={<>
+            {THEMES.map(theme => <button key={theme.id} aria-pressed={deck.theme === theme.id} onClick={() => applyTheme(theme.id)}>
+              <span className="android-theme-swatch" style={{ background: theme.background, color: theme.text }}>Aa</span>{theme.name}
+            </button>)}
+            <button onClick={() => resizeDeck(1280, deck.height === 720 ? 960 : 720)}>비율 {Math.abs(deck.width / deck.height - 16 / 9) < 0.02 ? "16:9" : "4:3"}</button>
+          </>}
+          transitionTools={<>
+            {([ ["none", "없음"], ["fade", "페이드"] ] as const).map(([value, label]) =>
+              <button key={value} aria-pressed={slide.transition === value} onClick={() => changeSlide(s => replaceSlideTransition(s, value))}>{label}</button>)}
+            <button onClick={() => commit(d => ({ ...d, slides: d.slides.map(s => replaceSlideTransition(s, slide.transition)) }))}>모두 적용</button>
+          </>}
+          viewTools={<>
+            <button aria-pressed={!sorter} onClick={() => setSorter(false)}>기본 보기</button>
+            <button aria-pressed={sorter} onClick={() => setSorter(true)}>여러 슬라이드</button>
+            <button aria-pressed={rulerVisible} onClick={() => setRulerVisible(value => !value)}>눈금자</button>
+            <button aria-pressed={guides} onClick={() => setGuides(value => !value)}>가운데 안내선</button>
+          </>}
+          insertTools={<>
+            {([ ["rect", "사각형"], ["ellipse", "타원"], ["triangle", "삼각형"], ["right-arrow", "블록 화살표"] ] as const).map(([kind, label]) =>
+              <button key={kind} onClick={() => addElement("shape", kind as ShapeKind)}>{label}</button>)}
+            <button onClick={() => openTable()}>표</button>
+          </>}
+          slideTools={<div className="android-insert-actions">
+            <button onClick={() => setSorter(value => !value)}>전체 슬라이드 보기</button>
+            <button disabled={!activeIndex} onClick={() => selectSlide(deck.slides[activeIndex - 1].id)}>이전 장 선택</button>
+            <button disabled={activeIndex >= deck.slides.length - 1} onClick={() => selectSlide(deck.slides[activeIndex + 1].id)}>다음 장 선택</button>
+            <button onClick={() => copySelection(undefined, true)}>슬라이드 복사</button>
+            <button disabled={!clipboard.current.slides?.length && !clipboard.current.slide} onClick={pasteSelection}>슬라이드 붙여넣기</button>
+            <button title="슬라이드 복제" onClick={duplicateCurrentSlide}>슬라이드 복제</button>
+            <button disabled={deck.slides.length <= 1} onClick={() => removeSlide()}>슬라이드 삭제</button>
+            <button disabled={!activeIndex} onClick={() => commit(d => ({ ...d, slides: stepSlides(d.slides, selectedSlideIds, -1) }))}>슬라이드 앞으로 이동</button>
+            <button disabled={activeIndex >= deck.slides.length - 1} onClick={() => commit(d => ({ ...d, slides: stepSlides(d.slides, selectedSlideIds, 1) }))}>슬라이드 뒤로 이동</button>
+            <button onClick={() => selectSlideInsertion(deck.slides[activeIndex].id)}>현재 장 앞에 삽입</button>
+            <button onClick={() => selectSlideInsertion(deck.slides[activeIndex + 1]?.id ?? null)}>현재 장 뒤에 삽입</button>
+            <span role="status">삽입 위치: {slideInsertIndex + 1}번째</span>
+          </div>}
+          shapeTools={<div className="shape-format-controls">
+            <ColorField label="도형 채우기" value={shapeStyleTarget?.fill ?? DEFAULT_SHAPE_FILL} onChange={setShapeFill} />
+            <button disabled={shapeStylesDisabled} onClick={() => setShapeFill("transparent")}>채우기 없음</button>
+            <ColorField label="도형 선 색" value={shapeStyleTarget?.stroke ?? "#000000"} onChange={setShapeStroke} />
+            <NumberField label="도형 선 두께" value={shapeStyleTarget?.strokeWidth ?? 3} min={0} max={100} onChange={setShapeStrokeWidth} disabled={shapeStylesDisabled} />
+          </div>}
+          selectionTools={<div className="android-insert-actions">
+            {slide.elements.map(item => <button key={item.id} aria-pressed={selected.includes(item.id)} onClick={() => { finish(); setEditing(null); setSelected([item.id]); }}>{item.text?.slice(0, 45) || item.alt || item.type}{item.locked ? " (잠금)" : ""}</button>)}
+            <button disabled={!selected.length} onClick={() => copySelection()}>개체 복사</button>
+            <button disabled={!selected.length} onClick={duplicateSelected}>개체 복제</button>
+            <button disabled={!selected.length} onClick={removeSelected}>개체 삭제</button>
+          </div>}
+          onDone={leaveAndroidEdit} onSave={() => void savePptx()} onOpen={() => void openProject()}
+          onUndo={() => runToolbarHistory("undo")} onRedo={() => runToolbarHistory("redo")}
+          onText={() => addElement("text")} onImage={() => imageInput.current?.click()} onSlide={() => addSlide()}
+          onNotes={() => setNotesVisible(value => !value)} onFormat={() => setInspectorVisible(value => !value)}
+        />}
+        <header className="topbar">
+          {!windowsEditor && (
+          <button
+            className="app-brand"
+            onClick={() => void showLibrary()}
+            title="내 프레젠테이션"
+          >
+            <span className="brand-mark">
+              <Presentation size={21} />
+            </span>
+            <span className="brand-name">
+              Slide<span className="brand-light"> Studio</span>
+            </span>
+            <small className="app-version" aria-label={`앱 버전 ${appVersion}`}>v{appVersion}</small>
+          </button>
+          )}
+          <div className="top-separator" />
+          <div className="document-title">
+            <input
+              aria-label="프레젠테이션 이름"
+              title={fileContext?.path ?? "아직 파일로 저장하지 않은 프레젠테이션"}
+              value={deck.name}
+              maxLength={100}
+              onChange={(e) => commit((d) => ({ ...d, name: e.target.value }))}
+              onBlur={() => {
+                if (!deck.name.trim())
+                  commit((d) => ({ ...d, name: "제목 없는 프레젠테이션" }));
+              }}
+            />
+            {windowsEditor && <>
+              <span className="title-separator">–</span>
+              <button className="title-brand" title="내 프레젠테이션" onClick={showLibrary}>Slide Studio</button>
+            </>}
+            <span
+              className={`save-indicator ${saveStatus}${hasFileChanges ? " file-dirty" : ""}`}
+              aria-label={saveStatus === "saved" && hasFileChanges ? "PPTX 미저장, 복구본 저장됨" : undefined}
+              title={
+                saveStatus === "saved"
+                  ? hasFileChanges
+                    ? "현재 창의 복구용 임시 저장입니다. 내용을 보관하려면 PPTX로 저장해 주세요."
+                    : "현재 창의 내용이 저장되었습니다"
+                  : saveStatus === "saving"
+                    ? "변경 사항을 저장하고 있습니다"
+                    : "자동 저장 실패. 파일로 저장해 주세요."
+              }
+            >
+              {saveStatus === "saved" ? (
+                hasFileChanges ? <AlertCircle size={13} /> : <CheckCircle2 size={13} />
+              ) : saveStatus === "saving" ? (
+                <LoaderCircle size={13} className="spin" />
+              ) : (
+                <AlertCircle size={13} />
+              )}
+              <span>
+                {saveStatus === "saved"
+                  ? "저장됨"
+                  : saveStatus === "saving"
+                    ? "저장 중"
+                    : "저장 실패"}
+              </span>
+            </span>
+            {hasFileChanges && <strong className="file-save-state">PPTX 미저장</strong>}
+          </div>
+          <div className="header-actions" role="toolbar" aria-label="빠른 실행 도구 모음">
+            <button
+              className="icon-button quick-save"
+              aria-label="빠른 저장"
+              title={`PPTX 저장 ${shortcut("S")}`}
+              onClick={() => void savePptx()}
+            >
+              <Save size={16} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="실행 취소"
+              title={`실행 취소 ${shortcut("Z")}`}
+              disabled={!history.past.length && !inlineUndoAvailable && !pendingPreview}
+              data-text-selection-control
+              onPointerDown={(event) => { if (editing) event.preventDefault(); }}
+              onClick={() => runToolbarHistory("undo")}
+            >
+              <Undo2 size={17} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="다시 실행"
+              title={`다시 실행 ${isMac ? "⇧⌘Z" : "Ctrl+Y"}`}
+              disabled={!inlineRedoAvailable && (!history.future.length || inlineUndoAvailable || pendingPreview)}
+              data-text-selection-control
+              onPointerDown={(event) => { if (editing) event.preventDefault(); }}
+              onClick={() => runToolbarHistory("redo")}
+            >
+              <Redo2 size={17} />
+            </button>
+            <button className="icon-button" aria-label="처음부터 슬라이드 쇼" title="처음부터 슬라이드 쇼 (F5)" onClick={() => startPresent(true)}>
+              <MonitorPlay size={17} />
+            </button>
+          </div>
+          {!windowsEditor && commandSearch}
           <div className="document-actions">
+            {windowsEditor ? <small className="app-version" aria-label={`앱 버전 ${appVersion}`}>v{appVersion}</small> : <>
             <button
               className="button secondary export-button"
               onClick={() => void savePptx()}
@@ -4476,6 +4604,7 @@ export default function App() {
               <Play size={15} fill="currentColor" />
               발표하기
             </button>
+            </>}
             <button
               className="icon-button theme-toggle"
               aria-label={
@@ -4496,16 +4625,24 @@ export default function App() {
             <button
               className={menu === "file" ? "selected-tab file-tab" : "file-tab"}
               onPointerDown={(e) => e.stopPropagation()}
+              aria-expanded={menu === "file"} aria-keyshortcuts="Alt+F"
               onClick={() => setMenu(menu === "file" ? null : "file")}
             >
               파일
-              <ChevronDown size={12} />
             </button>
             {menu === "file" && (
-              <div
-                className="popover file-popover"
-                onPointerDown={(e) => e.stopPropagation()}
-              >
+              <dialog className="file-popover backstage" aria-label="파일"
+                ref={node => { if (node && !node.open) node.showModal(); }}
+                onCancel={() => setMenu(null)}
+                onKeyDown={event => {
+                  if (event.key !== "Escape" && event.key !== "F12" && !event.ctrlKey && !event.metaKey && !event.altKey)
+                    event.stopPropagation();
+                }}
+                onPointerDown={event => event.stopPropagation()}>
+                <div className="file-rail">
+                  <button className="file-back" aria-label="편집 화면으로 돌아가기" title="뒤로 (Esc)" onClick={() => setMenu(null)}>
+                    <ArrowLeft size={24} />
+                  </button>
                 <button
                   onClick={() => {
                     setModal("new");
@@ -4538,8 +4675,8 @@ export default function App() {
                   <Save size={16} />
                   PPTX 저장<span>{shortcut("S")}</span>
                 </button>
-                <button onClick={()=>void savePptx(true)}><Save size={16}/>다른 이름으로 저장<span>{isMac?"⇧⌘S":"F12 / Ctrl+Shift+S"}</span></button>
-                {fileContext && <div className="file-current" title={fileContext.path}>현재 파일: {fileContext.path.split(/[\\/]/).at(-1)}</div>}
+                <button onClick={()=>void savePptx(true)}><Save size={16}/>다른 이름으로 저장<span>{isMac?"⇧⌘S":"F12"}</span></button>
+
                 {visibleCount < deck.slides.length && (
                   <label className="hidden-output">
                     <input type="checkbox" checked={includeHidden}
@@ -4571,40 +4708,58 @@ export default function App() {
                   <button onClick={() => openUpdates(true)}><LoaderCircle size={16}/>업데이트 확인…</button>
                   <button onClick={() => openUpdates()}><FileDown size={16}/>수동 업데이트…</button>
                 </>}
-                <div className="file-current">Slide Studio v{appVersion}</div>
-              </div>
+                  <div className="file-current">Slide Studio v{appVersion}</div>
+                </div>
+                <section className="file-details">
+                  <h1>프레젠테이션 정보</h1>
+                  <div className="file-overview">
+                    <div className="file-preview">
+                      <SlidePreview slide={slide} width={deck.width} height={deck.height}
+                        size={Math.min(260, 170 * deck.width / deck.height)} active />
+                    </div>
+                    <div>
+                      <h2 title={fileContext?.path}>{fileContext?.path.split(/[\\/]/).at(-1) || pptxName(deck.name)}</h2>
+                      <p>PowerPoint 프레젠테이션 (*.pptx)</p>
+                      <p>{deck.slides.length}개 슬라이드 · {Math.abs(deck.width / deck.height - 16 / 9) < 0.02 ? "와이드스크린 (16:9)" : Math.abs(deck.width / deck.height - 4 / 3) < 0.02 ? "표준 (4:3)" : "사용자 지정"}</p>
+                      <div className="file-current" title={fileContext?.path}>{fileContext?.path || "저장 위치를 선택하지 않았습니다."}</div>
+                      <button className="browse-save" onClick={() => void savePptx(true)}><FilePenLine size={17} />저장 위치 선택</button>
+                    </div>
+                  </div>
+                  <LibraryContents compact notify={notify} onNew={() => { setMenu(null); setModal("new"); }} onOpen={openRecent} />
+                </section>
+              </dialog>
             )}
           </div>
-          {(
-            [
-              ["home", "홈"],
-              ["insert", "삽입"],
-              ["design", "디자인"],
-              ["transitions", "전환"],
-              ["slideshow", "슬라이드 쇼"],
-              ["view", "보기"],
-            ] as [Tab, string][]
-          ).map(([id, label]) => (
+          {ribbonTabs.map(([id, label, access]) => (
             <button
               key={id}
+              aria-pressed={tab === id}
+              aria-keyshortcuts={`Alt+${access}`}
+              title={`${label} (Alt+${access})`}
               data-text-selection-control
               onMouseDown={(event) => {
                 if (editing) event.preventDefault();
               }}
               className={tab === id ? "selected-tab" : ""}
-              onClick={() => {
+              onClick={(event) => {
                 setTab(id);
-                setRibbonCollapsed(false);
+                if (event.detail < 2) setRibbonCollapsed(false);
                 setMenu(null);
               }}
+              onDoubleClick={() => setRibbonCollapsed(true)}
             >
               {label}
             </button>
           ))}
+          {contextLabel && !sorter && <button
+            className={tab === "format" ? "context-tab selected-tab" : "context-tab"}
+            aria-pressed={tab === "format"} data-text-selection-control
+            onMouseDown={event => { if (editing) event.preventDefault(); }}
+            onClick={() => { setTab("format"); setRibbonCollapsed(false); setMenu(null); }}
+            onDoubleClick={() => setRibbonCollapsed(true)}
+          >{contextLabel}</button>}
+          {windowsEditor && commandSearch}
           <span className="tab-spacer" />
-          <span className="local-badge">
-            <span />내 기기에 저장
-          </span>
           <button
             className="format-pane-toggle"
             aria-pressed={inspectorVisible}
@@ -4682,12 +4837,17 @@ export default function App() {
                     {menu === "layout" && layoutMenu}
                   </div>
                   <div className="tools-stack">
+                    <button aria-expanded={menu === "relayout"} onPointerDown={event => event.stopPropagation()}
+                      title="레이아웃" onClick={() => setMenu(menu === "relayout" ? null : "relayout")}>
+                      <LayoutTemplate size={15}/>레이아웃<ChevronDown size={11}/>
+                    </button>
+                    {menu === "relayout" && layoutMenu}
                     <button onClick={duplicateCurrentSlide}>
                       <Copy size={14} />
                       복제
                     </button>
                     <button
-                      onClick={() => removeSlide()}
+                      title="슬라이드 삭제" onClick={() => removeSlide()}
                       disabled={deck.slides.length === 1}
                     >
                       <Trash2 size={14} />
@@ -4701,41 +4861,7 @@ export default function App() {
                 {fontTools}
                 <span className="group-label">글꼴</span>
               </div>
-              {selectedElement?.type === "image" ? <div className="ribbon-group">{imageTools}<span className="group-label">그림 서식</span></div> : <div className="ribbon-group shape-format-group" role="group" aria-label="도형 서식">
-                <div className="shape-format-controls">
-                  <label>
-                    채우기
-                    <input type="color" aria-label="도형 채우기 색"
-                      value={shapeStyleTarget?.fill && shapeStyleTarget.fill !== "transparent" ? shapeStyleTarget.fill : "#FFFFFF"}
-                      disabled={shapeStylesDisabled}
-                      onChange={(event) => setShapeFill(event.target.value)} />
-                  </label>
-                  <label>
-                    <input type="checkbox" aria-label="도형 채우기 없음"
-                      checked={shapeStyleTarget?.fill === "transparent" && !shapeStyleTarget.imageFill}
-                      disabled={shapeStylesDisabled}
-                      onChange={(event) => setShapeFill(event.target.checked ? "transparent" : DEFAULT_SHAPE_FILL)} />
-                    채우기 없음
-                  </label>
-                  <label>
-                    선 색
-                    <input type="color" aria-label="도형 선 색"
-                      value={shapeStyleTarget?.stroke && shapeStyleTarget.stroke !== "transparent" ? shapeStyleTarget.stroke : "#233D35"}
-                      disabled={shapeStylesDisabled}
-                      onChange={(event) => setShapeStroke(event.target.value)} />
-                  </label>
-                  <label className="shape-line-width">
-                    두께
-                    <NumberInput aria-label="도형 선 두께"
-                      key={selected.join(",")}
-                      value={shapeStyleTarget?.strokeWidth || 0}
-                      min={0} max={30} step={0.5}
-                      disabled={shapeStylesDisabled}
-                      onChange={setShapeStrokeWidth} />
-                  </label>
-                </div>
-                <span className="group-label">도형 서식</span>
-              </div>}
+
               <div className="ribbon-group">
                 <div className="tools-row align-tools">
                   {(
@@ -4858,33 +4984,8 @@ export default function App() {
                 </div>
                 <span className="group-label">삽입</span>
               </div>
-              <div className="ribbon-group arrange-group">
-                <div className="tools-stack">
-                  <button
-                    disabled={!selected.length}
-                    onClick={() => layerSelected("front")}
-                  >
-                    <ArrowUpToLine size={15} />맨 앞으로
-                  </button>
-                  <button
-                    disabled={!selected.length}
-                    onClick={() => layerSelected("back")}
-                  >
-                    <ArrowDownToLine size={15} />맨 뒤로
-                  </button>
-                  <div className="menu-anchor">
-                    <button id="object-align-trigger" aria-haspopup="menu" aria-expanded={menu === "align"}
-                      disabled={!selected.length} onPointerDown={event=>event.stopPropagation()}
-                      onClick={()=>setMenu(menu === "align" ? null : "align")}>
-                      <AlignLeft size={15}/>개체 맞춤<ChevronDown size={12}/>
-                    </button>
-                    {menu === "align" && <ObjectAlignMenu count={selectionUnits(slide.elements, selected).filter(unit=>!unit.locked).length}
-                      scope={alignScope} onScope={setAlignScope} onAction={alignElements}
-                      onClose={()=>{setMenu(null); document.getElementById("object-align-trigger")?.focus({preventScroll:true});}}/>}
-                  </div>
-                </div>
-                <span className="group-label">정렬</span>
-              </div>
+              {formatGroup}
+              {arrangeGroup}
               <div className="ribbon-group editing-group">
                 <div className="tools-stack">
                   <button aria-label="선택 창" title="선택 창 Alt+F10" onClick={() => openInspector("layers")}><Layers size={15} />선택 창</button>
@@ -5132,6 +5233,74 @@ export default function App() {
                   슬라이드 내용은 그대로 유지됩니다.
                 </span>
               </div>
+            </>
+          )}
+          {tab === "format" && selectedElement && (
+            <>
+              {["image", "shape"].includes(selectedElement.type) && formatGroup}
+              {["text", "shape", "table"].includes(selectedElement.type) && (
+                <div className="ribbon-group font-group">{fontTools}<span className="group-label">글꼴</span></div>
+              )}
+              {["table", "chart"].includes(selectedElement.type) && (
+                <div className="ribbon-group">
+                  {selectedElement.type === "table"
+                    ? <Tool icon={<Table2 size={26}/>} disabled={selectedElement.locked} onClick={() => openTable(selectedElement.id)}>표 편집</Tool>
+                    : <Tool icon={<BarChart3 size={26}/>} disabled={selectedElement.locked} onClick={() => openChart(selectedElement.id)}>데이터 편집</Tool>}
+                  <span className="group-label">{contextLabel}</span>
+                </div>
+              )}
+              {arrangeGroup}
+              <div className="ribbon-group">
+                <div className="tools-row">
+                  <Tool icon={<Copy size={24}/>} onClick={duplicateSelected}>복제</Tool>
+                  <Tool icon={<Layers size={24}/>} onClick={() => openInspector("layers")}>선택 창</Tool>
+                  <Tool icon={<Settings2 size={24}/>} onClick={() => openInspector()}>크기 및 위치</Tool>
+                </div>
+                <span className="group-label">개체</span>
+              </div>
+            </>
+          )}
+          {tab === "review" && (
+            <>
+              <div className="ribbon-group">
+                <div className="tools-row">
+                  <Tool icon={<Search size={25}/>} onClick={() => openFind()}>찾기</Tool>
+                  <Tool icon={<Replace size={25}/>} onClick={() => openFind(true)}>바꾸기</Tool>
+                  <Tool icon={<Type size={25}/>} onClick={() => setModal("fonts")}>글꼴 확인</Tool>
+                </div>
+                <span className="group-label">텍스트 검토</span>
+              </div>
+              <div className="ribbon-group">
+                <div className="tools-row">
+                  <Tool icon={<StickyNote size={25}/>} active={notesVisible} onClick={() => {
+                    setSorter(false); setNotesVisible(true);
+                    requestAnimationFrame(() => document.getElementById("speaker-notes-editor")?.focus());
+                  }}>노트 편집</Tool>
+                  <Tool icon={<ArrowLeft size={23}/>} disabled={!activeIndex} onClick={() => selectSlide(deck.slides[activeIndex - 1].id)}>이전 슬라이드</Tool>
+                  <Tool icon={<ArrowRight size={23}/>} disabled={activeIndex + 1 >= deck.slides.length} onClick={() => selectSlide(deck.slides[activeIndex + 1].id)}>다음 슬라이드</Tool>
+                </div>
+                <span className="group-label">발표자 노트</span>
+              </div>
+              <div className="ribbon-group">
+                <Tool icon={<ClipboardCheck size={24}/>} disabled={!warnings.length} onClick={() => setModal("import")}>가져오기 안내</Tool>
+                <span className="group-label">호환성</span>
+              </div>
+            </>
+          )}
+          {tab === "help" && (
+            <>
+              <div className="ribbon-group">
+                <div className="tools-row">
+                  <Tool icon={<Keyboard size={26}/>} onClick={() => setModal("shortcuts")}>키보드 단축키</Tool>
+                  <Tool icon={<BookOpen size={25}/>} onClick={() => document.querySelector<HTMLButtonElement>(".command-trigger")?.click()}>명령 검색</Tool>
+                </div>
+                <span className="group-label">도움말</span>
+              </div>
+              {window.desktop?.getUpdateState && <div className="ribbon-group">
+                <Tool icon={<FileDown size={25}/>} onClick={() => openUpdates(true)}>업데이트 확인</Tool>
+                <span className="group-label">Slide Studio</span>
+              </div>}
+              <div className="ribbon-hint">Slide Studio v{appVersion}</div>
             </>
           )}
           {tab === "view" && (
@@ -5392,7 +5561,7 @@ export default function App() {
             </button>
           </aside>}
           <section className="editor-column">
-            <div className="canvas-topline">
+            <div className="canvas-topline" hidden={!sorter && deck.theme === "office"}>
               <span>{sorter ? "모든 슬라이드" : slideTitle(slide)}</span>
               <span>
                 {tableRange
@@ -5741,7 +5910,7 @@ export default function App() {
                 <textarea
                   id="speaker-notes-editor"
                   aria-label="발표자 노트"
-                  placeholder="이 슬라이드에서 이야기할 내용을 적어두세요…"
+                  placeholder="슬라이드 노트를 입력하십시오."
                   value={slide.notes}
                   onFocus={begin}
                   onChange={(e) =>
@@ -6233,16 +6402,16 @@ export default function App() {
             노트
           </button>
           <span className="status-divider" />
-          <button aria-label="기본 편집 보기" onClick={() => setSorter(false)}>
+          <button aria-label="기본 편집 보기" aria-pressed={!sorter} title="기본 보기" onClick={() => setSorter(false)}>
             <PanelLeft size={14} />
           </button>
           <button
-            aria-label="전체 슬라이드 보기"
+            aria-label="전체 슬라이드 보기" aria-pressed={sorter} title="여러 슬라이드"
             onClick={() => setSorter(true)}
           >
             <Grid2X2 size={14} />
           </button>
-          <button aria-label="발표 모드" onClick={() => startPresent()}>
+          <button aria-label="발표 모드" title="슬라이드 쇼 (Shift+F5)" onClick={() => startPresent()}>
             <Play size={14} />
           </button>
           <span className="status-divider" />
@@ -6585,11 +6754,7 @@ export default function App() {
               <LibraryContents
                 notify={notify}
                 onNew={() => setModal("new")}
-                onOpen={async (id) => {
-                  const file = await window.desktop?.openRecentFile?.(id);
-                  if (file) await readFile(file.name, file.data, file.context);
-                  else setModal(null);
-                }}
+                onOpen={openRecent}
               />
             ) : modal === "shortcuts" ? (
               <>
@@ -6600,7 +6765,10 @@ export default function App() {
                     ["PPTX 저장", "⌘ / Ctrl + S"],
                     ["다른 이름으로 저장", "F12 / Ctrl + Shift + S"],
                     ["링크 삽입", "⌘ / Ctrl + K"],
-                    ["명령 검색", "⌘ / Ctrl + Shift + K"],
+                    ["명령 검색", "Alt + Q / Ctrl + Shift + K"],
+                    ["파일 / 홈 / 삽입 / 디자인", "Alt + F / H / N / G"],
+                    ["전환 / 슬라이드 쇼 / 검토 / 보기", "Alt + K / S / R / W"],
+                    ["리본 메뉴 축소 또는 확장", "Ctrl + F1"],
                     ["이전 / 다음 슬라이드", "Page Up / Page Down"],
                     ["축소판 처음 / 끝", "Home / End"],
                     ["파일 열기", "⌘ / Ctrl + O"],

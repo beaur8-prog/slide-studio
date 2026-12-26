@@ -26,7 +26,7 @@ const OPEN_EXTENSIONS = new Set(['slide', 'pptx']);
 const recentFiles = new RecentFiles(() => path.join(app.getPath('userData'), 'recent-presentations.json'), atomicWrite);
 const CHROME_THEMES = {
   dark: { color: '#151515', symbolColor: '#f2f2f2', height: 40 },
-  light: { color: '#f3f3f3', symbolColor: '#242424', height: 40 },
+  light: { color: '#b7472a', symbolColor: '#ffffff', height: 40 },
 };
 
 const editors = new Map();
@@ -603,7 +603,7 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
       const result = await fileDialogs.showOpenDialog(mainWindow, {
         title: 'Open Presentation',
         defaultPath: await defaultDialogPath(),
-        filters: [{ name: 'Presentations', extensions: ['slide', 'pptx'] }],
+        filters: [{ name: 'Presentations', extensions: ['pptx', 'slide'] }],
         properties: ['openFile', 'multiSelections'],
       });
       if (result.canceled || !result.filePaths.length) return null;
@@ -774,7 +774,7 @@ async function createWindow({ id = randomUUID(), filename, key, layout = 'title'
     autoHideMenuBar: process.platform === 'win32',
     ...(process.platform === 'win32' ? {
       titleBarStyle: 'hidden',
-      titleBarOverlay: CHROME_THEMES.dark,
+      titleBarOverlay: CHROME_THEMES.light,
     } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

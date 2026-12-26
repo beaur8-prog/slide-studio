@@ -11,6 +11,7 @@ import "@fontsource/carlito/latin-700-italic.css";
 import "./fonts.css";
 import "./styles.css";
 import "./office-shell.css";
+import "./classic.css";
 import { androidRuntime } from "./android-platform";
 if (androidRuntime) {
   document.documentElement.dataset.studioPlatform = "android";

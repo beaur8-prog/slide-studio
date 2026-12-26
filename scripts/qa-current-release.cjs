@@ -51,7 +51,7 @@ module.exports = async function verifyCurrentRelease(page, output, { app }) {
       if (item) item.click();
       return !!item;
     });
-    if (!invoked) await page.getByRole('button', { name: 'PPTX 저장', exact: true }).click();
+    if (!invoked) await page.getByRole('button', { name: '빠른 저장', exact: true }).click();
   };
   async function open(file) {
     await waitDocumentOpen(page, () => app.evaluate(({ dialog, Menu }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); Menu.getApplicationMenu().items.find(x => x.label === 'File').submenu.items.find(x => x.label === 'Open…').click(); }, file));
@@ -104,7 +104,7 @@ module.exports = async function verifyCurrentRelease(page, output, { app }) {
     await page.getByRole('button', { name: '제목 슬라이드', exact: true }).click();
     await page.getByRole('button', { name: '만들기', exact: true }).click();
     await idle();
-    await expect(page.locator('.editable-slide [data-type="text"]')).toHaveText(['프레젠테이션 제목', '이야기의 시작을 적어보세요']);
+    await expect(page.locator('.editable-slide [data-type="text"]')).toHaveText(await page.evaluate(() => window.desktop.platform === 'win32') ? ['제목을 입력하십시오', '부제목을 입력하십시오'] : ['프레젠테이션 제목', '이야기의 시작을 적어보세요']);
     await page.getByRole('button', { name: '도형', exact: true }).click();
     const names = await page.locator('.shape-options button').allTextContents();
     expect(names).toHaveLength(22);

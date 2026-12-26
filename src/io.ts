@@ -645,6 +645,8 @@ export function validateDeck(input: unknown): Deck {
               0,
               100000,
             );
+          if (el.type === "text" && source.prompt !== undefined)
+            el.prompt = enumValue(source.prompt, ["title", "subtitle", "body"] as const, "텍스트 자리 표시자");
           if (source.alt !== undefined)
             el.alt = stringValue(source.alt, `${elLabel} 대체 텍스트`, 10000);
           if (el.type === "text" && el.text === undefined)
@@ -3309,6 +3311,7 @@ export async function importPptx(
             if (state.hidden) slide.elements[i].hidden = true;
             if (state.locked) slide.elements[i].locked = true;
             if (state.hideAudioIcon && slide.elements[i].type === "audio") slide.elements[i].hideDuringShow = true;
+            if (state.prompt && slide.elements[i].type === "text") slide.elements[i].prompt = state.prompt;
             if (state.borders && slide.elements[i].type === "text")
               slide.elements[i].borders = state.borders;
             if (hyperlink) slide.elements[i].hyperlink = hyperlink;

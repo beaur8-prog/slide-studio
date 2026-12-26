@@ -331,7 +331,7 @@ const fixture = {
       }, pptxPath);
       const before = await current();
       await page
-        .getByRole("button", { name: "PPTX 저장", exact: true })
+        .getByRole("button", { name: "빠른 저장", exact: true })
         .click();
       await page.waitForFunction(
         () => sessionStorage.getItem("slide-studio-file-dirty") === "false",

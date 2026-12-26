@@ -188,7 +188,7 @@ async function runFile(browser, filename, label, slides) {
     const saved = path.join(output, label, 'saved-roundtrip.pptx');
     await phase('save_pptx_ui', async () => {
       const downloading = page.waitForEvent('download', { timeout: 180000 });
-      await page.getByRole('button', { name: 'PPTX 저장', exact: true }).click();
+      await page.getByRole('button', { name: '빠른 저장', exact: true }).click();
       const download = await downloading;
       await download.saveAs(saved);
       assert.equal(await download.failure(), null);

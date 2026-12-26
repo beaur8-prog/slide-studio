@@ -40,7 +40,7 @@ const JSZip = require('jszip');
     await expect.poll(() => app.evaluate(() => global.__qaClose.calls.length)).toBe(1);
     await expect(notes).toHaveValue('PPTX로 보존할 검수 내용 — 한글 123');
     result.cancelClosePreservesDocument = true;
-    await page.getByRole('button', { name: 'PPTX 저장', exact: true }).click();
+    await page.getByRole('button', { name: '빠른 저장', exact: true }).click();
     await expect(page.locator('.busy-backdrop')).toHaveCount(0);
     await expect.poll(() => fs.stat(file).then(s => s.size, () => 0)).toBeGreaterThan(1000);
     const zip = await JSZip.loadAsync(await fs.readFile(file));

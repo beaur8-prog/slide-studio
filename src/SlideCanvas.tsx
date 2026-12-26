@@ -924,7 +924,13 @@ export default function SlideCanvas({
     }
     if (cellDrag.current?.pointer === ev.pointerId) stopCellDrag();
     if (drag.current?.pointer === ev.pointerId) {
+      const { moved, handle, ids } = drag.current;
+      const item = !moved && !handle && ids.length === 1 && slide.elements.find(el => el.id === ids[0]);
       stopObjectDrag(true);
+      if (item && item.type === "text" && item.prompt && !item.text && !item.locked) {
+        begin();
+        edit(item.id);
+      }
     }
   };
   const cancelPointer = (ev: ReactPointerEvent) => {
@@ -1220,7 +1226,16 @@ export default function SlideCanvas({
                   }
                 />
               ) : (
-                <ElementVisual element={e} onTextHeight={resizeText} />
+                e.type === "text" && e.prompt && !e.text ? (
+                  <div className="slide-prompt" style={{
+                    fontFamily: e.fontFamily, fontSize: e.fontSize, color: e.color,
+                    textAlign: e.align === "center" ? "center" : "left",
+                    justifyContent: e.verticalAlign === "middle" ? "center" : "flex-start",
+                  }}>
+                    {e.prompt === "title" ? "제목을 입력하십시오" :
+                      e.prompt === "subtitle" ? "부제목을 입력하십시오" : "내용을 입력하십시오"}
+                  </div>
+                ) : <ElementVisual element={e} onTextHeight={resizeText} />
               )}
             </div>
           ))}

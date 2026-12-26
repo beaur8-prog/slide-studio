@@ -43,6 +43,14 @@ export const THEMES = [
     accent: "#B85B63",
     secondary: "#EED8D7",
   },
+  {
+    id: "office",
+    name: "기본",
+    background: "#FFFFFF",
+    text: "#171717",
+    accent: "#4472C4",
+    secondary: "#D9E2F3",
+  },
 ];
 export function element(
   type: SlideElement["type"],
@@ -92,7 +100,27 @@ export function newSlide(
     transition: "none",
     elements: [],
   };
-  if (layout === "title")
+  if (themeId === "office") {
+    // Prompts are editor affordances. They must never become document text.
+    const slot = (prompt: NonNullable<SlideElement["prompt"]>, x: number, y: number,
+      width: number, height: number, fontSize: number) => element("text", {
+        prompt, text: "", x, y, width, height, fontSize,
+        fontFamily: "Malgun Gothic", color: t.text, autoHeight: false,
+        align: layout === "title" ? "center" : "left",
+        verticalAlign: prompt === "title" ? "middle" : "top",
+      });
+    if (layout === "title") slide.elements = [
+      slot("title", 128, 185, 1024, 186, 68),
+      slot("subtitle", 128, 390, 1024, 130, 32),
+    ];
+    if (layout === "content" || layout === "two-column") {
+      slide.elements = [
+        slot("title", 64, 30, 1152, 115, 48),
+        slot("body", 64, 166, layout === "content" ? 1152 : 564, 495, 32),
+      ];
+      if (layout === "two-column") slide.elements.push(slot("body", 652, 166, 564, 495, 32));
+    }
+  } else if (layout === "title")
     slide.elements = [
       element("text", {
         x: 90,
@@ -115,7 +143,7 @@ export function newSlide(
       }),
       element("shape", { x: 94, y: 151, width: 72, height: 6, fill: t.accent }),
     ];
-  if (layout === "content" || layout === "two-column") {
+  if (themeId !== "office" && (layout === "content" || layout === "two-column")) {
     slide.elements = [
       element("text", {
         x: 80,
@@ -161,15 +189,15 @@ export function newSlide(
     }));
   return slide;
 }
-export function blankDeck(): Deck {
+export function blankDeck(theme = "studio"): Deck {
   return {
     id: uid(),
     version: 1,
     name: "제목 없는 프레젠테이션",
     width: 1280,
     height: 720,
-    theme: "studio",
-    slides: [newSlide("title")],
+    theme,
+    slides: [newSlide("title", theme)],
   };
 }
 export function sampleDeck(): Deck {

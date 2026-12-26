@@ -44,6 +44,7 @@ export function writeObjectState(doc: Document, elements: SlideElement[]) {
     if (el.type === "audio" && el.hideDuringShow) state.setAttribute("hideAudioIcon", "1");
     if (el.type === "text") {
       state.setAttribute("textBox", "1");
+      if (el.prompt) state.setAttribute("prompt", el.prompt);
       if (el.borders) {
         state.setAttribute("borders", JSON.stringify(el.borders));
         el.borders.forEach((_, i) => {
@@ -90,6 +91,7 @@ export function writeObjectState(doc: Document, elements: SlideElement[]) {
 
 export function readObjectState(node: Element): {
   preserveBox: boolean;
+  prompt?: SlideElement["prompt"];
   key?: string;
   name?: string;
   hidden?: boolean;
@@ -134,7 +136,9 @@ export function readObjectState(node: Element): {
     "picLocks",
     "graphicFrameLocks",
   ].flatMap((name) => Array.from(node.getElementsByTagNameNS(A, name)));
+  const prompt = state?.getAttribute("prompt");
   return {
+    ...(prompt === "title" || prompt === "subtitle" || prompt === "body" ? { prompt } : {}),
     preserveBox: state?.getAttribute("textBox") === "1",
     ...(state?.getAttribute("hideAudioIcon") === "1" ? {hideAudioIcon:true} : {}),
     ...(key ? { key } : {}),

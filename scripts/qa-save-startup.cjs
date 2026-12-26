@@ -11,8 +11,9 @@ module.exports = async function verifySaveStartup(page, output, { app }) {
   await fs.mkdir(output, { recursive: true });
   await expect(page.locator('.save-indicator')).toHaveText('저장됨');
   await expect(page.locator('.thumbnail-button')).toHaveCount(1);
-  await expect(page.locator('.editable-slide [data-element-id]')).toHaveCount(3);
-  await expect(page.locator('.editable-slide [data-type="text"]')).toHaveText([
+  const windows = await page.evaluate(() => window.desktop.platform === 'win32');
+  await expect(page.locator('.editable-slide [data-element-id]')).toHaveCount(windows ? 2 : 3);
+  await expect(page.locator('.editable-slide [data-type="text"]')).toHaveText(windows ? ['제목을 입력하십시오', '부제목을 입력하십시오'] : [
     '프레젠테이션 제목', '이야기의 시작을 적어보세요',
   ]);
   await expect(page.getByRole('textbox', { name: '프레젠테이션 이름', exact: true })).toHaveValue('제목 없는 프레젠테이션');
@@ -63,7 +64,7 @@ module.exports = async function verifySaveStartup(page, output, { app }) {
     await chooser(); await page.evaluate(() => window.desktop.openFile());
     expect((await last()).defaultPath).toBe(sourceFolder);
     await chooser({ save: saved });
-    await page.getByRole('button', { name: 'PPTX 저장', exact: true }).click();
+    await page.getByRole('button', { name: '빠른 저장', exact: true }).click();
     await expect.poll(() => fs.stat(saved).then(() => true, () => false)).toBe(true);
     await idle();
     const saveOptions = await last();

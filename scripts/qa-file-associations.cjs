@@ -96,7 +96,7 @@ const PptxGenJS = require('pptxgenjs');
       await page.screenshot({ path: path.join(output, 'native-opened.png') });
       await app.close(); app = await launch(); page = await app.firstWindow();
       await expect(page.locator('.save-indicator')).toHaveText('저장됨');
-      await expect(page.locator('.editable-slide')).toContainText('프레젠테이션 제목');
+      await expect(page.locator('.editable-slide')).toContainText(process.platform === 'win32' ? '제목을 입력하십시오' : '프레젠테이션 제목');
       await expect(page.locator('.thumbnail-button')).toHaveCount(1);
       result.checks.push('plain launch still starts a new title slide');
     }

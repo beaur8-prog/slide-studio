@@ -92,7 +92,7 @@ async function assets(filename) {
         dialog.showSaveDialog = async () => ({ canceled: false, filePath });
       }, filename);
       await page
-        .getByRole("button", { name: "PPTX 저장", exact: true })
+        .getByRole("button", { name: "빠른 저장", exact: true })
         .click();
       await expect(page.locator(".toast")).toContainText(
         "PPTX 파일을 저장했습니다",

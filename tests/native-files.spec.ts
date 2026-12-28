@@ -62,6 +62,7 @@ for (const platform of ['win32', 'darwin']) {
     const clipboardActions: string[] = [];
     let aboutShown = 0;
     const contents = {
+      isDestroyed() { return destroyed; },
       copy() { clipboardActions.push("copy"); },
       cut() { clipboardActions.push("cut"); },
       pasteAndMatchStyle() { clipboardActions.push("paste"); },
@@ -128,7 +129,7 @@ for (const platform of ['win32', 'darwin']) {
     if (platform === 'win32') {
       expect(options).toMatchObject({
         titleBarStyle: 'hidden', autoHideMenuBar: true,
-        titleBarOverlay: { color: '#151515', symbolColor: '#f2f2f2', height: 40 },
+        titleBarOverlay: { color: '#b7472a', symbolColor: '#ffffff', height: 40 },
       });
       expect(menuVisibility).toEqual([false]);
     } else {
@@ -179,7 +180,7 @@ for (const platform of ['win32', 'darwin']) {
     expect(overlays).toHaveLength(platform === 'win32' ? 2 : 0);
     if (platform === 'win32') {
       expect(overlays).toEqual([
-        { color: '#f3f3f3', symbolColor: '#242424', height: 40 },
+        { color: '#b7472a', symbolColor: '#ffffff', height: 40 },
         { color: '#151515', symbolColor: '#f2f2f2', height: 40 },
       ]);
     }

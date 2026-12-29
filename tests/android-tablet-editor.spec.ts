@@ -19,7 +19,7 @@ async function edit(page: Page) {
 }
 
 const toolbar = (page: Page) => page.locator(".topbar, .tabs, .ribbon, .slide-sidebar, .inspector, .statusbar").evaluateAll((regions) =>
-  regions.map(region => [...region.querySelectorAll("button,input,select")].map(control => ({
+  regions.map(region => [...region.querySelectorAll("button:not(.android-group-pager button),input,select")].map(control => ({
     tag: control.tagName,
     type: control.getAttribute("type"),
     label: control.getAttribute("aria-label"),

@@ -211,7 +211,8 @@ import ScreenshotDialog from "./ScreenshotDialog";
 import PresentationInk, { type PresentationInkHandle } from "./PresentationInk";
 import { DEFAULT_SHAPE_FILL, EXTRA_SHAPES, shapeInsertionStyle } from "./shape-presets";
 import { androidRuntime, useAndroidBack } from "./android-platform";
-import { useAndroidTabletEditor } from "./android-editor-layout";
+import { RibbonPager } from "./RibbonPager";
+import { useShortAndroidWindow, useAndroidTabletEditor } from "./android-editor-layout";
 import { useAndroidPresentation, usesAndroidPresentationWindow } from "./android-presentation";
 import { ANDROID_FIT_VIEW, type AndroidZoomView } from "./android-zoom";
 import AndroidReader, { type AndroidReaderHandle } from "./AndroidReader";
@@ -752,7 +753,11 @@ export default function App() {
   const [zoom, setZoom] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(0.6);
   const scale = zoom === null ? fitScale : zoom;
-  const [notesVisible, setNotesVisible] = useState(!androidPhoneEditor);
+  const shortWindow = useShortAndroidWindow();
+  const [regularNotes, setRegularNotes] = useState(!androidPhoneEditor);
+  const [shortNotes, setShortNotes] = useState(false);
+  const notesVisible = shortWindow ? shortNotes : regularNotes;
+  const setNotesVisible = shortWindow ? setShortNotes : setRegularNotes;
   const [grid, setGrid] = useState(false);
   const [gridVisible, setGridVisible] = useState(false);
   const [smartGuides, setSmartGuides] = useState(true);
@@ -765,7 +770,16 @@ export default function App() {
     setInspectorMode(mode);
     setInspectorVisible(true);
   };
-  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [regularCollapsed, setRegularCollapsed] = useState(false);
+  const [shortCollapsed, setShortCollapsed] = useState(true);
+  const ribbonCollapsed = shortWindow ? shortCollapsed : regularCollapsed;
+  const setRibbonCollapsed = shortWindow ? setShortCollapsed : setRegularCollapsed;
+  const ribbonRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!androidRuntime) return;
+    setShortCollapsed(true);
+    setShortNotes(false);
+  }, [shortWindow]);
   const [rulerVisible, setRulerVisible] = useState(false);
   const themePreference = window.desktop?.platform === "win32" ? "slide-studio-windows-theme" : "slide-studio-chrome";
   const [chromeTheme, setChromeTheme] = useState<"dark" | "light">(() => {
@@ -1459,8 +1473,8 @@ export default function App() {
         const { clientWidth: width, clientHeight: height } = canvasArea.current;
         setFitScale(
           Math.min(
-            (width - (androidPhoneEditor ? 24 : 64)) / deck.width,
-            (androidPhoneEditor ? Math.max(24, height - 24) : height - 60) / deck.height,
+            (width - (androidRuntime ? 24 : 64)) / deck.width,
+            (androidRuntime ? Math.max(24, height - 24) : height - 60) / deck.height,
             1.25,
           ),
         );
@@ -2457,7 +2471,7 @@ export default function App() {
       const next = isSample ? sampleDeck() : blankDeck(newDeckTheme);
       if (!isSample) next.slides = [newSlide(layout, next.theme)];
       replaceDeck(next);
-      if (androidRuntime) { mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet); }
+      if (androidRuntime) { mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet && !shortWindow); }
       notify("새 프레젠테이션을 만들었습니다.");
     } catch {
       notify(
@@ -4302,7 +4316,7 @@ export default function App() {
       await preserveAndroidRecovery();
       mutationAllowed.current = true;
       setAndroidMode("edit"); setAndroidHome(false);
-      setSelected([]); setEditing(null); setNotesVisible(androidTablet); setZoom(null);
+      setSelected([]); setEditing(null); setNotesVisible(androidTablet && !shortWindow); setZoom(null);
     } catch (error) { notify(error instanceof Error ? error.message : "이전 편집 자료를 보관하지 못했습니다."); }
     finally { setBusy(""); }
   };
@@ -4533,7 +4547,7 @@ export default function App() {
         onRecover={() => {
           if (!androidRecovery || !canReplaceDocument()) return;
           replaceDeck(androidRecovery); setFileSnapshot(null); setAndroidRecovery(null);
-          mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet);
+          mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet && !shortWindow);
         }} onBackups={() => setModal("recovery")}
         onHome={setAndroidHome} onOpen={() => void openProject()} onNew={() => void createDocument()}
         onSelect={index => { const target = deck.slides[index]; if (target) selectSlide(target.id); }}
@@ -4543,6 +4557,7 @@ export default function App() {
       /> :
       <div
         className={`app-shell office-shell ${androidRuntime ? `android-editor ${androidTablet ? "android-editor-tablet" : "android-editor-phone"}` : ""} ${window.desktop?.platform === "win32" ? "desktop-windows" : ""} ${painterMode ? "format-painting" : ""}`}
+        data-short={shortWindow || undefined}
         inert={presenting}
         onPointerDownCapture={event => {
           if (!painterMode || !formatSample || event.button !== 0 || modal || busy) return;
@@ -4562,7 +4577,7 @@ export default function App() {
           });
         }}
       >
-        {androidPhoneEditor && <AndroidEditorBar ref={androidEditor} name={deck.name} dirty={hasFileChanges}
+        {androidPhoneEditor && <AndroidEditorBar collapsed={ribbonCollapsed} onCollapse={setRibbonCollapsed} ref={androidEditor} name={deck.name} dirty={hasFileChanges}
           disabled={!!busy || !!modal || presenting || !!pendingInk} canUndo={!!history.past.length || inlineUndoAvailable || pendingPreview}
           canRedo={!!history.future.length || inlineRedoAvailable} fontTools={fontTools}
           canEditText={!!selectedElement && ["text", "shape"].includes(selectedElement.type) && !selectedElement.locked}
@@ -4889,6 +4904,7 @@ export default function App() {
           >{contextLabel}</button>}
           {windowsEditor && commandSearch}
           <span className="tab-spacer" />
+          {androidTablet && !ribbonCollapsed && <RibbonPager key={tab} ribbon={ribbonRef} />}
           <button
             className="format-pane-toggle"
             aria-pressed={inspectorVisible}
@@ -4914,6 +4930,7 @@ export default function App() {
         </nav>
         <div
           className={`ribbon ${classicHome ? "classic-home" : ""} ${tab === "insert" ? "insert-ribbon" : ""} ${tab === "home" ? "home-ribbon" : ""}`}
+          ref={ribbonRef}
           hidden={ribbonCollapsed}
         >
           {tab === "home" && (
@@ -7063,7 +7080,7 @@ export default function App() {
                   if (!withinCapacity({
                     elements: Object.fromEntries(Object.entries(pendingInk).map(([id, strokes]) => [id, strokes.length])),
                   })) return;
-                  if (androidReadOnly) { mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet); }
+                  if (androidReadOnly) { mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet && !shortWindow); }
                   commit((d) => ({
                     ...d,
                     slides: d.slides.map((s) => {

@@ -297,7 +297,7 @@ html[data-studio-platform="android"] {
 /* Both Android editors reserve native safe areas. Tablets retain desktop chrome. */
 .office-shell.android-editor {
   min-width: 0;
-  height: 100dvh;
+  height: var(--android-editor-height, 100dvh);
   padding: var(--android-safe-top) var(--android-safe-right)
     var(--android-safe-bottom) var(--android-safe-left);
 }
@@ -320,21 +320,13 @@ html[data-studio-platform="android"] {
   .android-editor-tablet > :is(.topbar, .tabs, .statusbar) > * {
     flex-shrink: 0;
   }
-  .android-editor-tablet :is(.tabs, .ribbon) .popover {
+  .android-editor-tablet .tabs .popover {
     position: fixed;
-    top: calc(var(--android-safe-top) + 171px);
+    top: calc(var(--android-safe-top) + 74px);
     left: max(8px, var(--android-safe-left));
     max-width: calc(100vw - var(--android-safe-left) - var(--android-safe-right) - 16px);
     max-height: calc(100dvh - var(--android-safe-top) - var(--android-safe-bottom) - 179px);
     overflow: auto;
-  }
-  .android-editor-tablet .tabs .popover {
-    top: calc(var(--android-safe-top) + 74px);
-  }
-  .android-editor-tablet .command-popover {
-    position: fixed;
-    top: calc(var(--android-safe-top) + 40px);
-    max-width: calc(100vw - var(--android-safe-left) - var(--android-safe-right) - 16px);
   }
 }
 .android-editor-bars {
@@ -731,4 +723,129 @@ html[data-studio-platform="android"][data-studio-presenting="true"] body {
   .android-edit-actions button {
     flex-direction: row;
   }
+}
+
+.android-editor .workspace { min-width: 0; }
+.office-shell.android-editor-tablet .canvas-area { padding: 12px; }
+.android-editor-tablet > .ribbon {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+}
+.android-editor-tablet .android-group-pager {
+  display: flex;
+  flex: none;
+  position: sticky;
+  right: 0;
+  background: var(--chrome-title);
+}
+.android-group-pager button { width: 36px; color: inherit; }
+.android-group-pager button:disabled { opacity: .35; }
+.android-editor-tablet .statusbar > * { flex-shrink: 0; }
+.android-editor-tablet .statusbar { overflow-x: auto; scrollbar-width: none; }
+
+@media (max-width: 969px) {
+  .android-editor-tablet.office-shell > .topbar { gap: 4px; padding-inline: 4px; }
+  .android-editor-tablet .topbar :is(.brand-name, .app-version, .command-trigger span, .command-trigger kbd) { display: none; }
+  .android-editor-tablet .topbar .command-search { flex: 0 0 34px; }
+  .android-editor-tablet .command-popover {
+    position: fixed;
+    inset: calc(var(--android-safe-top) + 40px) var(--android-safe-right) auto var(--android-safe-left);
+    transform: none;
+    margin-inline: auto;
+    width: min(400px, 100%);
+    max-height: calc(var(--android-editor-height) - 56px);
+    overflow: auto;
+  }
+  .android-editor-tablet > .tabs { padding-inline: 0; scrollbar-width: none; }
+  .office-shell.android-editor-tablet .tabs > button,
+  .office-shell.android-editor-tablet .tabs > .menu-anchor > button { padding-inline: 7px; }
+  .office-shell.android-editor-tablet .slide-sidebar { width: 154px; }
+  .android-editor-tablet .thumbnail-preview { zoom: .65; }
+}
+@media (max-width: 700px) {
+  .android-editor-tablet .topbar .document-title { min-width: 0; gap: 0; }
+  .office-shell.android-editor-tablet .topbar .document-actions .button { font-size: 0; gap: 0; padding-inline: 6px; }
+  .android-editor-tablet .document-actions { gap: 0; }
+  .android-editor-tablet .topbar .file-save-state { font-size: 0; }
+  .android-editor-tablet .file-save-state::after { content: "•"; font-size: 16px; }
+  .android-editor-tablet .inspector:not([hidden]) {
+    position: absolute;
+    right: var(--android-safe-right);
+    z-index: 8;
+    height: 100%;
+    max-width: 90%;
+  }
+  .android-editor-tablet .workspace { position: relative; }
+}
+@media (max-width: 540px) {
+  .office-shell.android-editor-tablet .topbar .document-actions .button { padding-inline: 4px; }
+  .office-shell.android-editor-tablet .topbar .header-actions { padding-right: 0; border: none; }
+  .android-editor-tablet .topbar .save-indicator:not(.error):not(.file-dirty) { display: none; }
+  .android-editor-tablet .topbar .save-indicator > span { display: none; }
+  .android-editor-tablet .topbar .document-title { overflow: hidden; }
+  .office-shell.android-editor-tablet .topbar .header-actions .icon-button { width: 30px; min-width: 30px; }
+  .office-shell.android-editor-tablet .topbar .header-actions { gap: 0; }
+  .office-shell.android-editor-tablet .tabs > button,
+  .office-shell.android-editor-tablet .tabs > .menu-anchor > button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .office-shell.android-editor-tablet > .tabs {
+    flex-wrap: wrap;
+    height: auto;
+    padding-inline: 0;
+    overflow: visible;
+  }
+  .android-editor-tablet .tabs > * { min-height: 34px; }
+  .office-shell.android-editor-tablet .tabs > .format-pane-toggle { font-size: 0; gap: 0; }
+  .android-editor-tablet .tabs > .tab-spacer { flex: 1; min-height: 0; }
+  .android-editor-tablet .android-group-pager { margin-left: auto; }
+  .android-editor-tablet .tabs .popover { top: calc(var(--android-safe-top) + 110px); }
+  .android-editor-tablet .topbar .document-title input { min-width: 0; }
+  .office-shell.android-editor-tablet .slide-sidebar { width: 98px; }
+  .android-editor-tablet .thumbnail-preview { zoom: .36; }
+  .android-editor-tablet .sidebar-heading { padding-inline: 3px; }
+  .android-editor-tablet .sidebar-heading small { display: none; }
+  .android-editor-tablet .thumbnail-row { padding-inline: 14px 1px; }
+}
+@media (max-width: 460px) {
+  .android-editor-bars .android-topbar { gap: 0; padding-inline: 0; }
+  .android-editor-bars .android-topbar small { font-size: 11px; }
+  .android-editor-bars .android-topbar button { padding-inline: 4px; }
+  .android-editor-bars .android-topbar .android-labeled-icon { flex-direction: row; gap: 0; }
+  .android-editor-bars .android-topbar .android-labeled-icon span { display: none; }
+  .android-editor-phone .android-editor-bars .android-ribbon-tabs button {
+    flex: 1 0 auto;
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+  .android-editor-bars .android-edit-actions { gap: 0; padding-inline: 0; }
+  .android-editor-phone .android-editor-bars .android-edit-actions button { flex: 1 0 auto; padding-inline: 3px; }
+  .android-editor-bars .android-ribbon-separator { display: none; }
+}
+@media (max-width: 359px) {
+  .android-editor-phone .android-editor-bars .android-topbar button { min-width: 44px; }
+  .android-editor-bars .android-topbar small { display: none; }
+  .android-editor-bars .android-edit-actions { flex-wrap: wrap; }
+  .android-editor-phone .android-editor-bars .android-ribbon-tabs button { min-width: 42px; font-size: 12px; }
+  .android-editor-phone .android-editor-bars .android-edit-actions button { flex: 1 0 25%; flex-direction: row; padding: 2px; gap: 2px; }
+}
+.android-editor[data-short] .android-topbar { min-height: 48px; padding-block: 0; }
+.android-editor[data-short] .android-topbar button { padding-block: 0; }
+.android-editor[data-short] .android-topbar small { display: none; }
+.android-editor[data-short] .android-edit-actions button { flex-direction: row; }
+.android-editor[data-short] .android-edit-panel { max-height: calc(var(--android-editor-height) - 112px); }
+.office-shell.android-editor-tablet[data-short] .canvas-topline { height: 18px; }
+.android-editor-tablet[data-short] .statusbar { height: 26px; }
+/* Scrolling clips absolute galleries. Keep them within the visible WebView,
+   including the case where the keyboard leaves the layout viewport unchanged. */
+.office-shell.android-editor-tablet .ribbon .popover {
+  --gallery-top: min(calc(var(--android-editor-height) * .48), calc(var(--android-safe-top) + 174px));
+  position: fixed;
+  inset: var(--gallery-top) var(--android-safe-right) auto var(--android-safe-left);
+  margin-inline: auto;
+  max-width: calc(100vw - var(--android-safe-left) - var(--android-safe-right) - 16px);
+  max-height: calc(var(--android-editor-height) - var(--gallery-top) - var(--android-safe-bottom));
+  overflow: auto;
 }

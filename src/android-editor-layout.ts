@@ -43,3 +43,27 @@ export function useAndroidTabletEditor(): boolean {
   }, []);
   return tablet;
 }
+
+// Android keyboards may resize only the visual viewport, leaving 100dvh intact.
+export function useShortAndroidWindow() {
+  const [short, setShort] = useState(false);
+  useEffect(() => {
+    if (!androidRuntime) return;
+    const viewport = window.visualViewport;
+    const root = document.documentElement;
+    const resize = () => {
+      const height = viewport?.scale === 1 ? viewport.height : window.innerHeight;
+      root.style.setProperty("--android-editor-height", height + "px");
+      setShort(height < 480);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    viewport?.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      viewport?.removeEventListener("resize", resize);
+      root.style.removeProperty("--android-editor-height");
+    };
+  }, []);
+  return short;
+}

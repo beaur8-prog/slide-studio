@@ -431,6 +431,9 @@ test("viewer enters editing directly on the current slide and returns without ch
     });
     await edit.click();
     await expect(page.locator(".android-editor")).toBeVisible();
+    if (size.height < 480) {
+      await page.getByRole("button", { name: "리본 메뉴 펼치기" }).click();
+    }
     await page.getByRole("button", { name: "선택", exact: true }).click();
     await expect(page.locator(".android-edit-panel")).toContainText(
       "Alpha Beta 2",

@@ -7,6 +7,8 @@ import {
 } from "react";
 import {
   ArrowLeft,
+  ChevronUp,
+  ChevronDown,
   FolderOpen,
   Grid2X2,
   Image,
@@ -35,6 +37,8 @@ export type AndroidEditorHandle = { back(): boolean };
 export default forwardRef<
   AndroidEditorHandle,
   {
+    collapsed: boolean;
+    onCollapse(value: boolean): void;
     name: string;
     dirty: boolean;
     disabled: boolean;
@@ -70,6 +74,7 @@ export default forwardRef<
     "text" | "shape" | "selection" | "slides" | null
   >(null);
   const selectTab = (next: EditorTab) => {
+    props.onCollapse(false);
     setTab(next);
     setPanel(null);
   };
@@ -129,6 +134,12 @@ export default forwardRef<
           <Play />
           <span>발표</span>
         </button>
+        <button aria-label={props.collapsed ? "리본 메뉴 펼치기" : "리본 메뉴 축소"}
+          aria-expanded={!props.collapsed} aria-controls={`${id}-ribbon`}
+          onPointerDown={e => e.preventDefault()}
+          onClick={() => { setPanel(null); props.onCollapse(!props.collapsed); }}>
+          {props.collapsed ? <ChevronDown /> : <ChevronUp />}
+        </button>
       </header>
       <nav
         className="android-ribbon-tabs"
@@ -174,6 +185,7 @@ export default forwardRef<
       </nav>
       <div
         id={`${id}-ribbon`}
+        hidden={props.collapsed}
         role="tabpanel"
         aria-labelledby={`${id}-${tab}`}
         className="android-ribbon-content"

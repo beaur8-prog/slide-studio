@@ -71,7 +71,9 @@ test("Drawing gallery, styles, outline, effects and selection actions are connec
 test("Selected text and paragraphs stay editable after Home commands", async ({page}) => {
   await page.locator(".slide-prompt").first().click();
   await page.keyboard.insertText("Hello World");
-  await page.keyboard.press("Shift+Control+ArrowLeft");
+  // Native text selection follows the browser host even with the Windows ribbon.
+  const wordModifier = process.platform === "darwin" ? "Alt" : "Control";
+  await page.keyboard.press(`Shift+${wordModifier}+ArrowLeft`);
   await button(page,"굵게").click();
   await button(page,"문자 간격").click();
   await button(page,"넓게").click();

@@ -206,7 +206,7 @@
   .office-shell .home-ribbon > .ribbon-group { padding-left: 8px; padding-right: 8px; }
   .office-shell .home-ribbon > .ribbon-group:first-child { padding-left: 0; }
 }
-@media (max-width: 1250px) {
+@media (max-width: 1280px) {
   .office-shell .home-ribbon > .ribbon-group { padding-left: 6px; padding-right: 6px; }
   .office-shell .home-ribbon > .ribbon-group:first-child { padding-left: 0; }
   .office-shell .home-ribbon .font-group { width: 186px; }

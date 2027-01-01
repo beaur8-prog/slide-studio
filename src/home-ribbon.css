@@ -114,7 +114,18 @@
 .classic-home .gallery-controls button:last-child::before { content: ""; background: currentColor; width: 8px; height: 1px; align-self: end; }
 .classic-home .gallery-controls button:last-child i { align-self: start; margin-top: 2px; }
 .classic-home .drawing-controls .align-popover { top: 100%; left: auto; right: 4px; }
-.classic-home .shape-strip .shape-popover { top: 100%; max-height: calc(100vh - 190px); overflow-y: auto; }
+.classic-home .shape-strip .shape-popover { top: 100%; left: 50%; transform: translateX(-50%); }
+/* Keep all 22 shapes in view at the minimum Windows editor height. */
+.office-shell:not(.android-editor) .ribbon .shape-popover {
+  width: 416px; max-height: calc(100dvh - 190px); overflow-y: auto;
+}
+.office-shell:not(.android-editor) .ribbon .shape-options {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px;
+}
+.office-shell:not(.android-editor) .ribbon .shape-options > button {
+  padding: 6px 2px; gap: 4px; font-size: 11px; line-height: 1.25; min-width: 0;
+}
+.office-shell:not(.android-editor) .ribbon .shape-options > button span { word-break: keep-all; }
 .classic-home .office-large span { max-width: 64px; font-size: 12px; }
 .classic-home .drawing-stack .office-trigger { font-size: 11px; }
 .desktop-windows .classic-home .editing-group .tools-stack > button { font-size: 12px; gap: 5px; justify-content: flex-start; }

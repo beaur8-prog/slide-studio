@@ -14,6 +14,7 @@ import {
   Square,
 } from "lucide-react";
 import type { SlideElement } from "./types";
+import { useCloseGuard } from "./draft-guard";
 import {
   flattenLayers,
   hideAllLayers,
@@ -53,6 +54,7 @@ export function LayerPanel({
   const [rename, setRename] = useState<{ key: string; value: string } | null>(
     null,
   );
+  useCloseGuard(!!rename && rows.some(row => row.key === rename.key && row.name !== rename.value));
   const [drop, setDrop] = useState<{
     key: string;
     edge: "above" | "below";

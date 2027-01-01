@@ -285,7 +285,8 @@ export async function saveAutosave(deck: Deck): Promise<void> {
     const db = await database();
     try {
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction("documents", "readwrite");
+        // A committed recovery status should survive an abrupt app exit.
+        const tx = db.transaction("documents", "readwrite", { durability: "strict" });
         const store = tx.objectStore("documents");
         let protectedCurrent = false;
         const refuse = () => { protectedCurrent = true; autosaveBlocked = true; tx.abort(); };

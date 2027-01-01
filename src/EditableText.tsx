@@ -338,7 +338,13 @@ export default function EditableText({
         if (history) restoreTextOffsets(host, history.start, history.end);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Tab" && onNavigate && !e.nativeEvent.isComposing) {
+        // While the IME owns the candidate list, Escape must not blur the
+        // editor and Enter/Tab must not modify a list or leave a table cell.
+        if (e.nativeEvent.isComposing) {
+          e.stopPropagation();
+          return;
+        }
+        if (e.key === "Tab" && onNavigate) {
           e.preventDefault();
           e.stopPropagation();
           onNavigate(e.shiftKey);
@@ -348,10 +354,7 @@ export default function EditableText({
         // including while this contenteditable owns the selection.
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) return;
         e.stopPropagation();
-        if (
-          !e.nativeEvent.isComposing &&
-          ["Tab", "Backspace", "Enter"].includes(e.key)
-        ) {
+        if (["Tab", "Backspace", "Enter"].includes(e.key)) {
           const range = listSelection();
           if (
             range?.indices.length &&
@@ -420,7 +423,6 @@ export default function EditableText({
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !e.nativeEvent.isComposing &&
           continueTextBullet(e.currentTarget, element)
         )
           e.preventDefault();

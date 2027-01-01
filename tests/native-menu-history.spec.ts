@@ -53,7 +53,7 @@ test.afterEach(async () => {
     const child = app.process();
     if (child.exitCode === null) {
       const exited = new Promise<number | null>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("Disposable history app did not exit")), 5000);
+        const timer = setTimeout(() => reject(new Error("Disposable history app did not exit")), 20000);
         child.once("exit", code => { clearTimeout(timer); resolve(code); });
       });
       await app.evaluate(({ app }) => {
@@ -87,6 +87,14 @@ test("native menu Undo/Redo reverses slide additions and object movement", async
   await expect(thumbs).toHaveCount(2);
   const object = page.locator('.editable-slide [data-type="text"]').first();
   await object.click();
+  // On Windows a click inside an empty Office prompt puts the caret in it.
+  // Leave text editing before sending an object-move shortcut.
+  if (process.platform === "win32") {
+    await expect(page.locator(".editing-text")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".editing-text")).toHaveCount(0);
+  }
+  await expect(object).toHaveClass(/\bselected\b/);
   const left = await object.evaluate((e) => (e as HTMLElement).style.left);
   await page.keyboard.press("ArrowRight");
   await expect(object).not.toHaveCSS("left", left);

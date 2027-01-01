@@ -38,6 +38,43 @@ export function formatHomeText(
   };
 }
 
+// A layout supplies positions, not replacement objects. Keep authored properties,
+// source references, stacking order and identity even when the slot changes role.
+export function reflowSlideLayout(
+  slide: Slide, layout: string, theme: string, width: number, height: number,
+): SlideElement[] {
+  const slots = newSlide(layout, theme, width, height).elements.filter(e => e.type === "text");
+  const remaining = new Set(slide.elements.filter(e => e.type === "text" && e.prompt)
+    .sort((a, b) => a.x - b.x));
+  const moved = new Map<SlideElement, SlideElement>();
+  const added: SlideElement[] = [];
+  for (const slot of slots) {
+    // A missing title should not consume a body or a separate text box.
+    const old = Array.from(remaining).find(e =>
+      (slot.prompt === "title") === (e.prompt === "title"));
+    if (!old) {
+      // Template examples are starting content, never the user's own text.
+      added.push({ ...slot, text: "" });
+      continue;
+    }
+    remaining.delete(old);
+    if (old.locked || old.groups?.length || old.hidden || old.field) continue;
+    moved.set(old, {
+      ...old, prompt: slot.prompt,
+      x: slot.x, y: slot.y, width: slot.width, height: slot.height,
+    });
+  }
+  // Spare, empty prompts can go away. An apparently empty box can still
+  // contain a link, a field, styled runs or other user data.
+  const elements = slide.elements.filter(e =>
+    !remaining.has(e) || e.text || e.paragraphs?.length || e.field ||
+    e.hyperlink || e.locked || e.hidden || e.name || e.groups?.length || e.pptxRef ||
+    e.fill || e.stroke || e.imageFill || e.gradient || e.shadow,
+  ).map(e => moved.get(e) ?? e);
+  // Keep standalone text boxes and artwork clickable above new placeholders.
+  return [...added, ...elements];
+}
+
 // Only reposition the layout's own placeholders. User drawings, text, links,
 // IDs and locked elements must survive a reset, even after layers are reordered.
 export function resetPlaceholderPositions(slide: Slide, width: number, height: number): Slide {
@@ -47,7 +84,7 @@ export function resetPlaceholderPositions(slide: Slide, width: number, height: n
   const defaults = newSlide(layout, "office", width, height).elements;
   const byPosition = [...slots].sort((a, b) => a.x - b.x);
   const elements = slide.elements.map(e => {
-    if (e.type !== "text" || !e.prompt || e.locked) return e;
+    if (e.type !== "text" || !e.prompt || e.locked || e.hidden || e.groups?.length || e.field) return e;
     const index = byPosition.filter(other => other.prompt === e.prompt).indexOf(e);
     const slot = defaults.filter(other => other.prompt === e.prompt)[index];
     if (!slot) return e;

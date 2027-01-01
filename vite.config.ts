@@ -7,6 +7,6 @@ export default defineConfig({
   // a test or editing session starts, avoiding an optimizer-triggered reload.
   optimizeDeps: { entries: ["index.html"], include: ["react", "react-dom/client", "react-dom/server", "emf-converter", "utif"] },
   server: { host: "127.0.0.1", port: 5190, strictPort: true,
-    watch: { ignored: ["**/qa/**", "**/test-results/**", "**/playwright-report/**", "**/release/**"] },
+    watch: { ignored: ["**/.cache/**", "**/qa/**", "**/test-results/**", "**/playwright-report/**", "**/release/**"] },
   },
 });

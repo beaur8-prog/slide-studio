@@ -46,7 +46,8 @@ test("a large internal MP4 stays a poster until its slide plays and saves withou
     URL.revokeObjectURL = url => { state.revokedMovies.push(url); revoke.call(URL, url); };
     const imported = await importPptx(input);
     const json = serializeDeck(imported.deck);
-    const saved = await Zip.loadAsync(await exportPptx(imported.deck));
+    const losses: string[] = [];
+    const saved = await Zip.loadAsync(await exportPptx(imported.deck, { onWarning: message => losses.push(message) }));
     const reopened = await importPptx(await saved.generateAsync({ type: "uint8array" }));
     const transfer = new DataTransfer();
     transfer.items.add(new File([input], "deferred-movie.pptx"));
@@ -56,6 +57,7 @@ test("a large internal MP4 stays a poster until its slide plays and saves withou
     return {
       reads: state.movieReads,
       defers: imported.deferredVideos?.size,
+      warnsOnSave: losses.some(message => message.includes("MP4") && message.includes("정지 미리보기")),
       preservedOtherContent: !!imported.deck.pptxSources?.length,
       poster: imported.deck.slides[1].elements[0].type,
       savedPoster: reopened.deck.slides[1].elements[0]?.type,
@@ -64,11 +66,25 @@ test("a large internal MP4 stays a poster until its slide plays and saves withou
     };
   }, { clip, limitRun });
   expect(result).toEqual({
-    reads: 0, defers: 1, preservedOtherContent: true, poster: "image",
+    reads: 0, defers: 1, warnsOnSave: true, preservedOtherContent: true, poster: "image",
     savedPoster: "image", savedMP4: false, renderedDataStored: false,
   });
   await page.locator(".slide-sidebar [data-slide-id]").last().click();
   await expect(page.locator(".editable-slide img.element-image")).toBeVisible();
+  const downloads: string[] = [];
+  page.on("download", file => downloads.push(file.suggestedFilename()));
+  const cancelLossySave = async () => {
+    const dialog = page.waitForEvent("dialog", { timeout: 15000 });
+    const save = page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
+    const warning = await dialog;
+    const message = warning.message();
+    await warning.dismiss();
+    await save;
+    expect(message).toContain("정지 미리보기");
+    await expect(page.locator(".busy-backdrop")).toHaveCount(0);
+    expect(downloads).toEqual([]);
+  };
+  await cancelLossySave();
   await expect(page.locator("video")).toHaveCount(0);
   const reads = () => page.evaluate(() => (window as any).movieReads);
   expect(await reads()).toBe(0);
@@ -93,6 +109,10 @@ test("a large internal MP4 stays a poster until its slide plays and saves withou
   await page.keyboard.press("Escape");
   await expect(video).toHaveCount(0);
   expect(await page.evaluate(url => (window as any).revokedMovies.includes(url), currentUrl)).toBe(true);
+  await expect(page.locator(".save-indicator")).toHaveText("저장됨");
+  await page.reload();
+  await expect(page.locator(".thumbnail-row")).toHaveCount(2);
+  await cancelLossySave();
 });
 
 test("only an internal media relationship can raise the MP4 part limit and the ZIP total stays at 200 MiB", async ({ page }) => {

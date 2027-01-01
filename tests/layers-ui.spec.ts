@@ -57,6 +57,8 @@ async function seed(page: Page) {
     await saveAutosave(deck);
   });
   await page.reload();
+  // Loading the saved deck and desktop fonts can finish after window.load.
+  await expect(page.locator('.editable-slide [data-element-id="b"]')).toContainText("한글 제목");
   await page.keyboard.press("Alt+F10");
   await expect(page.getByRole("tree", { name: "슬라이드 개체" })).toBeVisible();
 }
@@ -94,9 +96,13 @@ test("rename uses F2/Enter, cancellation and no-op do not add history, rename un
   await seed(page);
   await row(page, "Title").click();
   await page.keyboard.press("F2");
+  const canClose = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(await canClose()).toBe(true);
   await page.getByRole("textbox", { name: "개체 이름" }).fill("한글 제목 이름");
+  expect(await canClose()).toBe(false);
   await page.keyboard.press("Escape");
   await expect(row(page, "Title")).toBeVisible();
+  expect(await canClose()).toBe(true);
   await expect(
     page.getByRole("button", { name: /^실행 취소/ }).first(),
   ).toBeDisabled();

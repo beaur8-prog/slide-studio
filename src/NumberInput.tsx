@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useCloseGuard } from "./draft-guard";
 
 type Props = Omit<
   ComponentProps<"input">,
@@ -31,6 +32,7 @@ export default function NumberInput({
   const input = useRef<HTMLInputElement>(null);
   const dirty = useRef(false);
   const [draft, setDraft] = useState<string | null>(null);
+  useCloseGuard(draft !== null && draft !== String(value));
   useEffect(() => {
     dirty.current = false;
     setDraft(null);
@@ -77,6 +79,7 @@ export default function NumberInput({
       }}
       onBlur={(event) => commit(event.currentTarget.value)}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter" || event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();

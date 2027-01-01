@@ -3,13 +3,8 @@ const fs = require("node:fs/promises");
 const { constants } = require("node:fs");
 const path = require("node:path");
 
-function changedDuringSave() {
-  const error = new Error(
-    "저장하는 동안 파일이 다시 변경되어 덮어쓰지 않았습니다. 다시 저장하거나 다른 이름으로 저장하세요.",
-  );
-  error.code = "SLIDE_FILE_CHANGED";
-  return error;
-}
+const { chooseOutput, protectOutput } = require("./output-destination.cjs");
+
 function saveContext(value) {
   if (value === undefined) return undefined; // Older internal callers keep Save As semantics.
   if (
@@ -83,52 +78,13 @@ function createPresentationSaver({
         properties: ["createDirectory", "showOverwriteConfirmation"],
       });
       if (result.canceled || !result.filePath) return null;
-      filename = /\.pptx$/i.test(result.filePath)
-        ? result.filePath
-        : result.filePath + ".pptx";
-      if (
-        filename !== result.filePath &&
-        (await fs.stat(filename).then(
-          () => true,
-          () => false,
-        ))
-      ) {
-        const answer = await dialog.showMessageBox(getWindow(), {
-          type: "question",
-          message: "같은 이름의 PPTX 파일이 있습니다. 바꾸시겠습니까?",
-          detail: filename,
-          buttons: ["바꾸기", "취소"],
-          defaultId: 1,
-          cancelId: 1,
-          noLink: true,
-        });
-        if (answer.response !== 0) return null;
-      }
-      expected = await contexts.inspect({ path: filename });
+      const output = await chooseOutput({
+        filePath: result.filePath, extension: "pptx", label: "PPTX", contexts, dialog, window: getWindow(),
+      });
+      if (!output) return null;
+      ({ filename, expected } = output);
     }
-    if (expected.status !== "missing") {
-      if (!expected.digest)
-        throw new Error(
-          "이 위치에는 저장할 수 없습니다. 다른 파일 이름을 선택하세요.",
-        );
-      await fs.access(filename, constants.W_OK);
-    }
-    await atomicWrite(filename, file.data, {
-      mode: expected.mode,
-      beforeReplace: async () => {
-        const now = await contexts.inspect({
-          path: filename,
-          digest: expected.digest,
-        });
-        if (
-          expected.status === "missing"
-            ? now.status !== "missing"
-            : now.status !== "unchanged"
-        )
-          throw changedDuringSave();
-        if (now.status !== "missing") await fs.access(filename, constants.W_OK);
-      },
-    });
+    await atomicWrite(filename, file.data, await protectOutput(contexts, filename, expected));
     await onSaved(filename);
     return context ? contexts.issue(filename, file.data) : filename;
   };

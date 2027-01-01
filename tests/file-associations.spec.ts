@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
-async function desktop(platform: string, argv: string[] = []) {
+async function desktop(platform: string, argv: string[] = [], workArea = { width: 1920, height: 1040 }) {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'slide-file-open-'));
   const filename = path.resolve('electron/main.cjs');
   const require = createRequire(filename);
@@ -23,6 +23,7 @@ async function desktop(platform: string, argv: string[] = []) {
     const contents = Object.assign(new EventEmitter(), {
       ipc: { handle: (name: string, fn: any) => handlers.set(name, fn), on() {} },
       mainFrame: frame,
+      isDestroyed: () => destroyed,
       setWindowOpenHandler() {},
       send: (...args: unknown[]) => notices.push(args),
     });
@@ -30,6 +31,7 @@ async function desktop(platform: string, argv: string[] = []) {
     return contents;
   }
   let windowCount = 0, destroyed = false;
+  const sizes: { width: number; height: number; minWidth: number; minHeight: number }[] = [];
   let resolveDialog!: (value: any) => void;
   let rejectDialog!: (error: Error) => void;
   const panels: any[] = [], preferences: unknown[][] = [];
@@ -49,9 +51,10 @@ async function desktop(platform: string, argv: string[] = []) {
     Buffer, Uint8Array, URL, setTimeout, clearTimeout,
     require: (id: string) => id === 'electron' ? {
       app,
+      screen: { getPrimaryDisplay: () => ({ workArea }) },
       BrowserWindow: class extends EventEmitter {
         webContents = makeContents();
-        constructor() { super(); windowCount++; }
+        constructor(options: typeof sizes[number]) { super(); sizes.push(options); windowCount++; }
         isDestroyed() { return destroyed; }
         isMinimized() { return false; }
         isFullScreen() { return false; }
@@ -73,8 +76,8 @@ async function desktop(platform: string, argv: string[] = []) {
   const event = (index = 0) => ({ sender: windows[index].contents, senderFrame: frame });
   return {
     profile, events, get handlers(){return windows[0].handlers;}, notices, get event(){return event();}, panels, preferences,
-    count: () => windowCount,
-    async ready() { ready = true; resolveReady(); await new Promise(resolve => setTimeout(resolve, 20)); },
+    sizes, count: () => windowCount,
+    async ready() { ready = true; resolveReady(); await expect.poll(() => windowCount).toBeGreaterThan(0); },
     take: (...args: any[]) => windows[0].handlers.get('slide-studio:take-requested-file')!(event(), ...args),
     takeAt: (index: number) => windows[index].handlers.get('slide-studio:take-requested-file')!(event(index)),
     finishDialog: (value: any) => resolveDialog(value),
@@ -82,6 +85,21 @@ async function desktop(platform: string, argv: string[] = []) {
     destroy() { destroyed = true; },
   };
 }
+
+test('a Windows editor fits the usable screen even at high display scaling', async () => {
+  for (const [width, height] of [[1920, 1040], [1280, 680], [960, 510], [683, 350]]) {
+    const app = await desktop('win32', [], { width, height });
+    try {
+      await app.ready();
+      const editor = app.sizes[0];
+      expect(editor.width).toBeLessThanOrEqual(width);
+      expect(editor.height).toBeLessThanOrEqual(height);
+      expect(editor.minWidth).toBeLessThanOrEqual(editor.width);
+      expect(editor.minHeight).toBeLessThanOrEqual(editor.height);
+      if (width === 1920) expect(editor).toMatchObject({ width: 1540, height: 1000 });
+    } finally { await fs.rm(app.profile, { recursive: true, force: true }); }
+  }
+});
 
 test('Finder requests received before ready survive until the trusted editor asks for the file', async () => {
   const app = await desktop('darwin');
@@ -150,7 +168,7 @@ test('an OS request opens independently of an existing native file dialog', asyn
   try {
     await app.ready();
     const opening = app.handlers.get('slide-studio:open-file')!(app.event);
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await expect.poll(() => app.panels.length).toBe(1);
     const file = path.join(app.profile, 'after-dialog.pptx'); await fs.writeFile(file, 'valid');
     app.events.emit('open-file', { preventDefault() {} }, file);
     expect(app.take()).toBeNull();
@@ -214,9 +232,11 @@ test('renderer waits for startup and protects unsaved edits for externally reque
     const state = window as any;
     state.__requested = JSON.parse(sessionStorage.getItem('__startupFileRequests') || '[]');
     state.__allowReplace = false;
+    state.__released = 0;
     window.confirm = () => state.__allowReplace;
     window.desktop = {
       platform: 'darwin', windowSessionId: 'file-open-test',
+      importFailed: () => { state.__released++; },
       onMenu: () => () => {}, onOpenRequested: (callback: () => void) => { state.__openRequested = callback; return () => {}; },
       takeRequestedFile: async () => { const file = state.__requested.shift(); return file ? { name: file.name, data: new Uint8Array(file.data) } : null; },
     } as any;
@@ -237,9 +257,17 @@ test('renderer waits for startup and protects unsaved edits for externally reque
   await request();
   await expect(page.getByRole('textbox', { name: '프레젠테이션 이름' })).toHaveValue('편집 중인 문서');
   await expect.poll(() => page.evaluate(() => (window as any).__requested.length)).toBe(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__released)).toBe(1);
+  await page.evaluate(() => {
+    const state = window as any;
+    state.__requested.push({ name: '다른 자료.slide', data: [] });
+    state.__openRequested();
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).__released)).toBe(2);
   await page.evaluate(() => { (window as any).__allowReplace = true; });
   await request();
   await expect(page.getByRole('textbox', { name: '프레젠테이션 이름' })).toHaveValue('외부에서 연 발표');
+  expect(await page.evaluate(() => (window as any).__released)).toBe(2);
   await expect(page.locator('.busy-backdrop')).toHaveCount(0);
   await expect(page.locator('.save-indicator')).toHaveText('저장됨');
   await page.evaluate(data => sessionStorage.setItem('__startupFileRequests', JSON.stringify([

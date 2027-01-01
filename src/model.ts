@@ -123,6 +123,7 @@ export function newSlide(
   } else if (layout === "title")
     slide.elements = [
       element("text", {
+        prompt: "title",
         x: 90,
         y: 205,
         width: 1070,
@@ -133,6 +134,7 @@ export function newSlide(
         color: t.text,
       }),
       element("text", {
+        prompt: "subtitle",
         x: 94,
         y: 420,
         width: 1000,
@@ -146,6 +148,7 @@ export function newSlide(
   if (themeId !== "office" && (layout === "content" || layout === "two-column")) {
     slide.elements = [
       element("text", {
+        prompt: "title",
         x: 80,
         y: 70,
         width: 1120,
@@ -156,6 +159,7 @@ export function newSlide(
         color: t.text,
       }),
       element("text", {
+        prompt: "body",
         x: 84,
         y: 210,
         width: layout === "two-column" ? 505 : 1100,
@@ -168,6 +172,7 @@ export function newSlide(
     if (layout === "two-column")
       slide.elements.push(
         element("text", {
+          prompt: "body",
           x: 680,
           y: 210,
           width: 505,

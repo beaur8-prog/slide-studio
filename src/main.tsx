@@ -13,6 +13,7 @@ import "./styles.css";
 import "./office-shell.css";
 import "./classic.css";
 import "./home-ribbon.css";
+import "./compact-windows.css";
 import { androidRuntime } from "./android-platform";
 if (androidRuntime) {
   document.documentElement.dataset.studioPlatform = "android";

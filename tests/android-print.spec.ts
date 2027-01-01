@@ -31,7 +31,7 @@ async function open(page: Page) {
     ] }));
     return JSON.stringify(deck);
   });
-  await fs.writeFile("qa/results/android-print-20261108/fixture.slide", json);
+  await fs.writeFile(test.info().outputPath("fixture.slide"), json);
   await page.locator('input[accept*=".pptx"]').setInputFiles({ name: "print.slide", mimeType: "application/json", buffer: Buffer.from(json) });
   await expect(page.getByTestId("android-slide-viewport")).toBeVisible();
 }

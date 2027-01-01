@@ -242,6 +242,8 @@ test("editing imported lists retains blank lines, soft breaks and label separato
           height: line.getBoundingClientRect().height,
         })),
       );
+  // Wait for the restored four rendered lines, not just the app shell.
+  await expect(page.getByTestId("slide-element").locator("[data-text-line]")).toHaveCount(4);
   const before = await positions();
   await page.getByTestId("slide-element").dblclick();
   const input = page.getByRole("textbox", { name: "슬라이드 텍스트 편집" });

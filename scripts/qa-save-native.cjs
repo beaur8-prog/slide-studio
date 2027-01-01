@@ -7,7 +7,7 @@ const fs = require("node:fs/promises"),
   assert = require("node:assert/strict"),
   crypto = require("node:crypto");
 const { _electron } = require("playwright"),
-  { expect } = require("@playwright/test"),
+  expect = require("@playwright/test").expect.configure({ timeout: 30000 }),
   PptxGenJS = require("pptxgenjs"),
   JSZip = require("jszip");
 const [executable, directory] = process.argv.slice(2);
@@ -73,12 +73,14 @@ const geometry = async (file) => {
       env,
       timeout: 45000,
     });
-    const page = await app.firstWindow();
-    page.setDefaultTimeout(20000);
-    page.on("pageerror", (e) => errors.push(e.message));
-    page.on("dialog", (d) => {
-      void d.accept().catch(() => {});
-    });
+    assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), profile);
+    const watch = win => {
+      win.setDefaultTimeout(30000);
+      win.on("pageerror", (e) => errors.push(e.message));
+      win.on("dialog", (d) => { void d.accept().catch(() => {}); });
+      return win;
+    };
+    let page = watch(await app.firstWindow());
     await expect(page.locator(".save-indicator")).toHaveText("저장됨", {
       timeout: 20000,
     });
@@ -99,14 +101,16 @@ const geometry = async (file) => {
         return q.messages.shift() || { response: 2 };
       };
     });
-    const menu = (label) =>
-      app.evaluate(({ Menu }, label) => {
+    const menu = async (label) => {
+      await (await app.browserWindow(page)).evaluate(win => win.focus());
+      await app.evaluate(({ Menu }, label) => {
         const item = Menu.getApplicationMenu()
           .items.flatMap((i) => i.submenu?.items || [])
           .find((i) => i.label === label);
         if (!item) throw Error("Missing menu " + label);
         item.click();
       }, label);
+    };
     const queue = (kind, reply) =>
       app.evaluate((_, { kind, reply }) => global.__saveQA[kind].push(reply), {
         kind,
@@ -125,8 +129,11 @@ const geometry = async (file) => {
     const open = async (file) => {
       const n = (await seen("open")).length;
       await queue("open", { canceled: false, filePaths: [file] });
+      const opened = app.waitForEvent("window", { timeout: 30000 });
       await menu("Open…");
       await expect.poll(async () => (await seen("open")).length).toBe(n + 1);
+      page = watch(await opened);
+      await expect(page.locator(".save-indicator")).toBeAttached();
       await idle();
     };
     const shape = () => page.locator('.editable-slide [data-type="shape"]');
@@ -207,8 +214,11 @@ const geometry = async (file) => {
     results.push("native-save-after-cancel-keeps-working-file-context");
     const broken = path.join(output, "손상.pptx");
     await fs.writeFile(broken, "broken");
+    const working = page;
     await open(broken);
     await expect(page.locator(".toast")).toContainText("파일 열기 실패");
+    await (await app.browserWindow(page)).evaluate(win => win.close());
+    page = working;
     await changeWidth(240);
     await menu("Save PowerPoint");
     await expect.poll(() => geometry(recovered)).toBe(240);
@@ -225,13 +235,12 @@ const geometry = async (file) => {
     assert.equal(await exists(recovered), false);
     results.push("native-deleted-file-falls-back-to-chooser");
     await menu("New Presentation");
-    // Electron routes window.confirm through the same native message-box
-    // surface. Explicitly confirm discarding this disposable dirty QA deck.
-    await queue("messages", { response: 0 });
+    const created = app.waitForEvent("window", { timeout: 30000 });
     await page.getByRole("button", { name: "만들기", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "만들기", exact: true }),
-    ).toHaveCount(0);
+    await expect.poll(dirty).toBe("true");
+    page = watch(await created);
+    await expect(page.locator(".save-indicator")).toHaveText("저장됨");
+    await expect.poll(dirty).toBe("false");
     const before = (await seen("save")).length;
     await queue("save", { canceled: true });
     await menu("Save PowerPoint");

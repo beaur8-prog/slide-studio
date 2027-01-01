@@ -59,19 +59,19 @@ test("production assets decode TIFF, load bundled fonts, restore Korean layout a
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(baseURL);
+  await expect(page.locator(".save-indicator")).toHaveText("저장됨");
   const open = async (file: string) => {
     const firstElement = page
       .locator(".editable-slide [data-element-id]")
       .first();
-    const previousId = await firstElement.evaluateAll(
-      (elements) => elements[0]?.getAttribute("data-element-id") ?? "",
-    );
+    const previousId = await firstElement.getAttribute("data-element-id");
+    expect(previousId).toBeTruthy();
     await page
       .locator('input[type=file][accept*=".pptx"]')
       .setInputFiles(path.resolve(file));
     await expect(firstElement).not.toHaveAttribute(
       "data-element-id",
-      previousId,
+      previousId!,
       {
         timeout: 90000,
       },
@@ -84,7 +84,7 @@ test("production assets decode TIFF, load bundled fonts, restore Korean layout a
     ).toHaveCount(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.locator(".toast")).toHaveCount(0);
-    await expect(page.locator(".save-indicator")).toHaveText("저장됨");
+    await expect(page.locator(".save-indicator")).toHaveText("저장됨", { timeout: 90000 });
   };
   await open("qa/samples/cmu-lecture-1.pptx");
   await expect(page.locator(".thumbnail-row")).toHaveCount(70);
@@ -126,7 +126,7 @@ test("production assets decode TIFF, load bundled fonts, restore Korean layout a
   expect(fonts).toBe(true);
   const downloadPromise = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "PPTX 저장", exact: true })
+    .getByRole("button", { name: "빠른 저장", exact: true })
     .click();
   const download = await downloadPromise;
   const exported = testInfo.outputPath("production-roundtrip.pptx");

@@ -9,18 +9,25 @@ function createAtomicWriter(filesystem = fs) {
     buffer,
     { mode = 0o600, beforeReplace } = {},
   ) {
-    const temporary = path.join(
-      path.dirname(filename),
-      `.${path.basename(filename)}.${randomUUID()}.tmp`,
-    );
+    // The destination itself may already be near the filesystem's component
+    // length limit. Keep the temporary file short and on the same volume.
+    const temporary = path.join(path.dirname(filename), `.slide-${randomUUID()}.tmp`);
+    let cleanup = true;
     try {
-      await filesystem.writeFile(temporary, buffer, { flag: "wx", mode });
+      try {
+        await filesystem.writeFile(temporary, buffer, { flag: "wx", mode, flush: true });
+      } catch (error) {
+        // An exclusive-create collision belongs to someone else.
+        if (error.code === "EEXIST") cleanup = false;
+        throw error;
+      }
       // Validate immediately before replacing the destination, after potentially
       // expensive serialization and disk I/O have completed.
       await beforeReplace?.();
       await filesystem.rename(temporary, filename);
+      cleanup = false;
     } finally {
-      await filesystem.rm(temporary, { force: true }).catch(() => {});
+      if (cleanup) await filesystem.rm(temporary, { force: true }).catch(() => {});
     }
   };
 }

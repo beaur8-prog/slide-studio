@@ -1,7 +1,7 @@
 import "./android-native";
 import { List, ListOrdered } from "lucide-react";
 import { DrawingTools, ParagraphTools, RibbonIcon, RibbonMenu, SelectTools, TextExtras } from "./HomeRibbon";
-import { formatHomeText, HOME_TEXT_EVENT, resetPlaceholderPositions, type HomeTextCommand } from "./home-ribbon";
+import { formatHomeText, HOME_TEXT_EVENT, reflowSlideLayout, resetPlaceholderPositions, type HomeTextCommand } from "./home-ribbon";
 import {
   recordTextUndo,
   textUndoCheckpoints,
@@ -31,7 +31,6 @@ import { LayerPanel } from "./LayerPanel";
 import { applyObjectFormat, captureInlineFormat, captureObjectFormat, PAINT_TEXT_EVENT, type FormatSample, type PaintTextDetail } from "./format-painter";
 import "./format-painter.css";
 import {
-  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -127,6 +126,7 @@ import FindReplacePanel from "./FindReplacePanel";
 import ImageCropDialog from "./ImageCropDialog";
 import { readEditableChart } from "./chart-editing";
 import SlidePreview from "./SlidePreview";
+import SlideThumbnails from "./SlideThumbnails";
 import { usePrintRendering } from "./print-rendering";
 import { androidPrintDocument, androidPrintHost } from "./android-print";
 import { IMAGE_ACCEPT, assertImageCapacity, remainingAssetBytes, frameImageCrop, imageSize, readImageFile, type ImageCrop } from "./image-editing";
@@ -183,6 +183,8 @@ import SlideCanvas, { SlideVisual } from "./SlideCanvas";
 import { exportPptx, importPptx, parseDeckJson, validateDeck } from "./io";
 import { mergePptxSources, replaceSlideTransition } from "./pptx-preservation";
 import { clearClosedWindows, loadAutosave, saveAutosave, listRecoveryBackups, backupAutosave, AutosaveRecoveryError } from "./storage";
+import { createRecoveryWriter } from "./recovery-writer";
+import { useCloseGuard } from "./draft-guard";
 import RecoveryBackups, { RecoveryNotice } from "./RecoveryBackups";
 import { restoreWindowBuffer } from "./startup";
 import type { RecentPresentationFile } from "./types";
@@ -286,6 +288,9 @@ const editingTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
     target.isContentEditable);
+// These flyouts own their open state inside ribbon components. Check the
+// mounted controls at dispatch time, including native menu/clipboard events.
+const ribbonFlyoutOpen = () => !!document.querySelector(".ribbon:not([hidden]) .office-options, .command-popover");
 function Tool({
   icon,
   children,
@@ -294,6 +299,7 @@ function Tool({
   disabled,
   title,
   small = false,
+  expanded,
   preserveTextSelection = false,
 }: {
   icon: ReactNode;
@@ -303,12 +309,15 @@ function Tool({
   disabled?: boolean;
   title?: string;
   small?: boolean;
+  expanded?: boolean;
   preserveTextSelection?: boolean;
 }) {
   return (
     <button
       className={`tool ${small ? "small" : ""} ${active ? "active" : ""}`}
       onClick={onClick}
+      aria-expanded={expanded}
+      onPointerDown={expanded === undefined ? undefined : event => event.stopPropagation()}
       data-text-selection-control={preserveTextSelection || undefined}
       onMouseDown={
         preserveTextSelection ? (event) => event.preventDefault() : undefined
@@ -687,6 +696,7 @@ export default function App() {
   const [hasRecoveryBackups, setHasRecoveryBackups] = useState(false);
   const [autosaveBlocked, setAutosaveBlocked] = useState(false);
   const autosaveBlockedRef = useRef(false);
+  const recoveryWriter = useRef<ReturnType<typeof createRecoveryWriter> | null>(null);
   const [saveStatus, setSaveStatus] = useState<"saving" | "saved" | "error">(
     "saving",
   );
@@ -753,6 +763,7 @@ export default function App() {
   const [zoom, setZoom] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(0.6);
   const scale = zoom === null ? fitScale : zoom;
+  const minimumZoom = Math.min(0.2, fitScale, scale);
   const shortWindow = useShortAndroidWindow();
   const [regularNotes, setRegularNotes] = useState(!androidPhoneEditor);
   const [shortNotes, setShortNotes] = useState(false);
@@ -1218,7 +1229,8 @@ export default function App() {
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || presenting || busy || modal || pendingInk || menu || objectMenu) return;
+      if (event.defaultPrevented || event.isComposing || presenting || busy || modal || pendingInk || menu ||
+          objectMenu || colorPalette || textMenu || slideMenu || ribbonFlyoutOpen()) return;
       if (event.altKey && event.key === "F10") {
         event.preventDefault(); event.stopPropagation();
         finish(); setEditing(null); openInspector("layers");
@@ -1303,7 +1315,7 @@ export default function App() {
         event.preventDefault();
         setZoom((previous) =>
           Math.max(
-            0.2,
+            minimumZoom,
             Math.min(1.5, (previous ?? scale) * Math.exp(-dy / 600)),
           ),
         );
@@ -1393,26 +1405,31 @@ export default function App() {
     return () => { disposed = true; };
   }, [notify]);
   useLayoutEffect(() => {
-    if (androidReadOnly) return;
-    if (!ready || !loadedRef.current || autosaveBlockedRef.current) return;
+    if (androidReadOnly || !ready || !loadedRef.current || autosaveBlockedRef.current) return;
+    const writer = createRecoveryWriter(saveAutosave, () => setSaveStatus("saved"), error => {
+      setSaveStatus("error");
+      if (error instanceof AutosaveRecoveryError) {
+        autosaveBlockedRef.current = true;
+        setAutosaveBlocked(true);
+        notify(error.message);
+      } else notify("자동 저장에 실패했습니다. 파일로 저장해 주세요.");
+    });
+    recoveryWriter.current = writer;
+    const hidden = () => { if (document.hidden) void writer.flush(); };
+    window.addEventListener("blur", writer.flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", writer.flush);
+      document.removeEventListener("visibilitychange", hidden);
+      writer.dispose();
+      recoveryWriter.current = null;
+    };
+  }, [ready, notify, autosaveBlocked, androidReadOnly]);
+  useLayoutEffect(() => {
+    if (!recoveryWriter.current) return;
     setSaveStatus("saving");
-    let live = true;
-    const timer = setTimeout(() => {
-      saveAutosave(deck)
-        .then(() => { if (live) setSaveStatus("saved"); })
-        .catch((error) => {
-          if (live) {
-            setSaveStatus("error");
-            if (error instanceof AutosaveRecoveryError) {
-              autosaveBlockedRef.current = true;
-              setAutosaveBlocked(true);
-              notify(error.message);
-            } else notify("자동 저장에 실패했습니다. 파일로 저장해 주세요.");
-          }
-        });
-    }, 450);
-    return () => { live = false; clearTimeout(timer); };
-  }, [deck, ready, notify, autosaveBlocked, androidReadOnly]);
+    recoveryWriter.current.schedule(deck, hasFileChanges);
+  }, [deck, hasFileChanges, ready, notify, autosaveBlocked, androidReadOnly]);
   const retryRecovery = async () => {
     try {
       await loadAutosave(validateDeck);
@@ -1431,25 +1448,15 @@ export default function App() {
       } else notify("기존 복구 데이터를 아직 보관하지 못했습니다. 원문을 내려받고 저장 공간을 확인해 주세요.");
     }
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ready) return;
     if (loadedRef.current || hasFileChanges) window.desktop?.markDirty?.(hasFileChanges);
     try { sessionStorage.setItem("slide-studio-file-dirty", String(hasFileChanges)); }
     catch { /* File protection still works when session storage is unavailable. */ }
   }, [ready, hasFileChanges]);
-  useEffect(() => {
-    const beforeUnload = (e: BeforeUnloadEvent) => {
-      // Recovery writes also run after view-only font/layout measurements.
-      // Only authored changes need file-save protection; every real edit stays
-      // dirty even if its recovery write is pending or fails.
-      if (hasFileChanges || pendingInk) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [hasFileChanges, pendingInk]);
+  // Recovery writes also run for derived layout changes. Protect authored
+  // changes independently of the recovery status, even when a write failed.
+  useCloseGuard(hasFileChanges || !!pendingInk);
   useEffect(() => {
     if (slideInsertBefore !== undefined && slideInsertBefore !== null &&
         !deck.slides.some((s) => s.id === slideInsertBefore))
@@ -1458,23 +1465,33 @@ export default function App() {
   useEffect(() => {
     if (selected.length || editing) setSlideInsertBefore(undefined);
   }, [selected, editing]);
-  useEffect(() => {
-    if (!deck.slides.some((s) => s.id === activeId)) {
-      setActiveId(
-        deck.slides[Math.min(activeIndex, deck.slides.length - 1)].id,
-      );
-      setSelected([]);
-    }
-  }, [deck.slides, activeId, activeIndex]);
+  // Restore the editing location when undo/redo removes or brings back
+  // slides. In particular, notes typed after Redo belong on the pasted slide.
+  const slideLocations = useRef(new WeakMap<Deck, string>());
+  const previousCount = useRef(deck.slides.length);
+  useLayoutEffect(() => {
+    const locations = slideLocations.current;
+    const restored = previousCount.current !== deck.slides.length ? locations.get(history.present) : undefined;
+    previousCount.current = deck.slides.length;
+    const target = restored ?? slide.id;
+    locations.set(history.present, target);
+    if (target === activeId) return;
+    slideAnchor.current = target;
+    setActiveId(target);
+    setSlideSelection([target]);
+    setSelected([]);
+    setTableSelection(null);
+  }, [history.present, deck.slides.length, activeId, slide.id]);
   useLayoutEffect(() => {
     if (!canvasArea.current) return;
     const measure = () => {
       if (canvasArea.current) {
         const { clientWidth: width, clientHeight: height } = canvasArea.current;
+        const compact = androidRuntime || (windowsEditor && window.innerHeight <= 640);
         setFitScale(
           Math.min(
-            (width - (androidRuntime ? 24 : 64)) / deck.width,
-            (androidRuntime ? Math.max(24, height - 24) : height - 60) / deck.height,
+            Math.max(1, width - (compact ? 24 : 64)) / deck.width,
+            Math.max(1, height - (compact ? 24 : 60)) / deck.height,
             1.25,
           ),
         );
@@ -1566,19 +1583,7 @@ export default function App() {
     selectSlide(remaining[Math.min(activeIndex, remaining.length - 1)].id);
   };
   const applySlideLayout = (layout: string) => {
-    const next = newSlide(layout, deck.theme === "imported" ? newDeckTheme : deck.theme, deck.width, deck.height);
-    const content = slide.elements.filter((e) => e.type === "text");
-    let index = 0;
-    const slots = next.elements.map((e) => {
-      if (e.type !== "text") return e;
-      const old = content[index++];
-      return old ? { ...e, text: old.text, paragraphs: old.paragraphs, field: old.field } : e;
-    });
-    // Preserve every source object; reflow text into the new slots and retain artwork.
-    const elements = layout === "blank" ? slide.elements.filter(e => !e.prompt || e.text || e.field || e.locked) : [
-      ...slots,
-      ...slide.elements.filter((e) => !content.slice(0, index).includes(e) && (!e.prompt || e.text || e.field || e.locked)),
-    ];
+    const elements = reflowSlideLayout(slide, layout, deck.theme === "imported" ? newDeckTheme : deck.theme, deck.width, deck.height);
     if (!canAddElements(elements.length - slide.elements.length)) return;
     finish();
     setEditing(null);
@@ -1629,40 +1634,6 @@ export default function App() {
     setDragSlide(null);
     setDropSlide(null);
     dragSlideIds.current = [];
-  };
-  const slideDropIndex = (event: React.DragEvent, index: number) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return index + (event.clientY >= bounds.top + bounds.height / 2 ? 1 : 0);
-  };
-  const insertionGap = (index: number) => {
-    const before = deck.slides[index]?.id ?? null;
-    const label = index === 0 ? "첫 슬라이드 앞에 삽입" : `슬라이드 ${index} 뒤에 삽입`;
-    return (
-      <button
-        type="button"
-        className={`slide-insertion-gap ${dropSlide === index ? "drop-target" : ""}`}
-        aria-label={label}
-        title={`${label} · 붙여넣기 또는 새 슬라이드`}
-        aria-pressed={slideInsertBefore === before}
-        onFocus={() => selectSlideInsertion(before)}
-        onClick={() => selectSlideInsertion(before)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          selectSlideInsertion(before);
-          setSlideMenu({ x: event.clientX, y: event.clientY, insertion: true });
-        }}
-        onDragOver={(event) => {
-          if (!dragSlideIds.current.length) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          setDropSlide(index);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          dropSlides(before);
-        }}
-      />
-    );
   };
   const addElement = (type: SlideElement["type"], shape?: ShapeKind) => {
     if (!canAddElements(1)) return;
@@ -2363,18 +2334,27 @@ export default function App() {
   const canReplaceDocument = () => !hasFileChanges || window.confirm(
     "PPTX 파일에 저장하지 않은 변경 사항이 있습니다. 저장하지 않고 계속하시겠습니까?\n\n내용을 보관하려면 취소를 누른 뒤 PPTX로 저장해 주세요.",
   );
+  // A chooser, IndexedDB write or PPTX import may finish after another
+  // edit. Permission to discard the old snapshot doesn't cover later edits.
+  const stillCurrent = () => {
+    if (sameDocument(history.present, documentRef.current)) return true;
+    notify("문서를 준비하는 동안 편집 내용이 바뀌어 현재 문서를 유지했습니다. 다시 시도해 주세요.");
+    return false;
+  };
   const readFile = async (name: string, data: ArrayBuffer | Uint8Array, context?: PresentationFileContext) => {
-    if (!canReplaceDocument()) return;
+    if (!stillCurrent() || !canReplaceDocument()) return false;
     setBusy("프레젠테이션을 열고 있습니다");
     try {
       if (!androidReadOnly) await saveAutosave(deck);
       if (/\.pptx$/i.test(name)) {
         const result = await importPptx(data);
+        if (!stillCurrent()) return false;
         replaceDeck(result.deck, result.deferredVideos);
         setFileContext(context);
         setWarnings(result.warnings);
       } else {
         const imported = parseDeckJson(new TextDecoder().decode(data));
+        if (!stillCurrent()) return false;
         replaceDeck(imported);
       }
       if (androidRuntime) {
@@ -2383,11 +2363,12 @@ export default function App() {
         });
         setAndroidHasOriginal(true);
       }
+      return true;
     } catch (error) {
-      window.desktop?.importFailed?.();
       notify(
         `파일 열기 실패: ${error instanceof Error ? error.message : String(error)}`,
       );
+      return false;
     } finally {
       setBusy("");
     }
@@ -2419,7 +2400,7 @@ export default function App() {
     setOpenRequestVersion(version => version + 1);
   }), []);
   useEffect(() => {
-    if (!ready || busy || modal || presenting || requestedFile || takingRequestedFile.current ||
+    if (!ready || busy || modal || presenting || pendingInk || requestedFile || takingRequestedFile.current ||
         !window.desktop?.takeRequestedFile) return;
     takingRequestedFile.current = true;
     void window.desktop.takeRequestedFile().then(setRequestedFile).catch(error => {
@@ -2427,18 +2408,22 @@ export default function App() {
       // A failed IPC/read must wait for a new OS request or explicit user action.
       // Incrementing this effect's dependency here retries a permanent error forever.
     }).finally(() => { takingRequestedFile.current = false; });
-  }, [ready, busy, modal, presenting, requestedFile, openRequestVersion]);
+  }, [ready, busy, modal, presenting, pendingInk, requestedFile, openRequestVersion]);
   useEffect(() => {
-    if (!requestedFile || !ready || busy || modal || presenting || openingRequestedFile.current) return;
+    if (!requestedFile || !ready || busy || modal || presenting || pendingInk || openingRequestedFile.current) return;
     openingRequestedFile.current = true;
     // Use the normal import path and its unsaved-document confirmation. Waiting
     // for a render here also checks edits made while the file bytes were read.
-    void readFile(requestedFile.name, requestedFile.data, requestedFile.context).finally(() => {
+    void readFile(requestedFile.name, requestedFile.data, requestedFile.context).then(opened => {
+      // Only an OS-routed file reserved a path in this window. A cancelled
+      // .slide has no PPTX token but must also release that reservation.
+      if (!opened) window.desktop?.importFailed?.();
+    }).finally(() => {
       openingRequestedFile.current = false;
       setRequestedFile(null);
       setOpenRequestVersion(version => version + 1);
     });
-  }, [requestedFile, ready, busy, modal, presenting]);
+  }, [requestedFile, ready, busy, modal, presenting, pendingInk]);
   const openRecent = async (id: string) => {
     const file = await window.desktop?.openRecentFile?.(id);
     setMenu(null);
@@ -2468,6 +2453,7 @@ export default function App() {
     try {
       if (androidRuntime) await preserveAndroidRecovery();
       if (!androidReadOnly) await saveAutosave(deck);
+      if (!stillCurrent()) return;
       const next = isSample ? sampleDeck() : blankDeck(newDeckTheme);
       if (!isSample) next.slides = [newSlide(layout, next.theme)];
       replaceDeck(next);
@@ -2881,6 +2867,7 @@ export default function App() {
       }
       if (cmd && e.key === "F1") {
         e.preventDefault();
+        setMenu(null);
         setRibbonCollapsed((value) => !value);
         return;
       }
@@ -2896,12 +2883,22 @@ export default function App() {
       }
       if (cmd && !e.altKey && e.key.toLowerCase() === "n" && window.desktop?.newWindow) {
         e.preventDefault();
-        if (!modal && !busy) setModal("new");
+        if (!modal && !busy) { setMenu(null); setModal("new"); }
         return;
       }
       if (cmd && !e.altKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openProject();
+        return;
+      }
+      if (menu || ribbonFlyoutOpen()) {
+        // Don't turn a menu keystroke into a slide edit (Delete, Ctrl+X,
+        // Ctrl+M, arrow nudge, etc.). Keep the existing selection on Escape.
+        if (e.key === "Escape" && menu) {
+          e.preventDefault();
+          setMenu(null);
+          document.querySelector<HTMLButtonElement>(".ribbon button[aria-expanded=true]")?.focus({ preventScroll: true });
+        }
         return;
       }
       if (e.key === "Escape") {
@@ -2918,6 +2915,10 @@ export default function App() {
         return;
       }
       if (editingTarget(e.target) || modal) return;
+      // Enter belongs to the focused command, even with a selected table,
+      // chart or text box. The browser dispatches the button's click.
+      if (e.key === "Enter" && e.target instanceof Element &&
+          e.target.closest(".ribbon button, .tabs button, .topbar button, .statusbar button")) return;
       if (!cmd && !e.altKey && !e.shiftKey &&
           (["PageUp","PageDown"].includes(e.key) ||
            (["Home","End"].includes(e.key) && e.target instanceof Element && e.target.closest(".thumbnail-list,.slide-sorter")))) {
@@ -3210,7 +3211,7 @@ export default function App() {
     const copyCells = (event: ClipboardEvent) => {
       if (androidReadOnly) return;
       if (
-        modal ||
+        modal || busy || menu || pendingInk || ribbonFlyoutOpen() ||
         presentationActive.current ||
         editingTarget(event.target) ||
         event.defaultPrevented
@@ -3285,7 +3286,7 @@ export default function App() {
         e.preventDefault();
         return;
       }
-      if (e.defaultPrevented || editingTarget(e.target) || editing || modal)
+      if (e.defaultPrevented || editingTarget(e.target) || editing || modal || busy || menu || pendingInk || ribbonFlyoutOpen())
         return;
       if (
         clipboardToken.current &&
@@ -3422,7 +3423,7 @@ export default function App() {
           document.execCommand(action);
           return;
         }
-        if (modal || pendingInk) return;
+        if (menu || ribbonFlyoutOpen()) return;
         runToolbarHistory(action);
         return;
       }
@@ -3447,7 +3448,7 @@ export default function App() {
       if (event.defaultPrevented) return;
       event.preventDefault();event.stopPropagation();
       if (event.isComposing || event.repeat || !ready || presentationActive.current || modal || busy ||
-          pendingInk || menu || objectMenu || colorPalette || textMenu || slideMenu) return;
+          pendingInk || menu || objectMenu || colorPalette || textMenu || slideMenu || ribbonFlyoutOpen()) return;
       startPresent(!event.shiftKey);
     };
     window.addEventListener("keydown",key,true);
@@ -3649,7 +3650,7 @@ export default function App() {
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || presenting || busy || modal || pendingInk || menu || objectMenu) return;
+      if (event.defaultPrevented || event.isComposing || presenting || busy || modal || pendingInk || menu || objectMenu || ribbonFlyoutOpen()) return;
       if (event.key === "Escape" && painterMode) {
         event.preventDefault(); event.stopPropagation(); setPainterMode(null); return;
       }
@@ -3727,7 +3728,7 @@ export default function App() {
   useEffect(() => {
     const alignKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || presenting || busy || modal ||
-          pendingInk || menu || objectMenu || colorPalette || textMenu || event.repeat) return;
+          pendingInk || menu || objectMenu || colorPalette || textMenu || event.repeat || ribbonFlyoutOpen()) return;
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || !textCapable) return;
       const align = ({l:"left",e:"center",r:"right",j:"justify"} as const)[event.key.toLowerCase() as "l"|"e"|"r"|"j"];
       if (!align) return;
@@ -3740,7 +3741,7 @@ export default function App() {
   });
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || presenting || busy || modal || pendingInk || menu || objectMenu || colorPalette || textMenu) return;
+      if (event.defaultPrevented || event.isComposing || presenting || busy || modal || pendingInk || menu || objectMenu || colorPalette || textMenu || ribbonFlyoutOpen()) return;
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
       const direction = [">", "."].includes(event.key) ? 1 : ["<", ","].includes(event.key) ? -1 : undefined;
       if (!direction) return;
@@ -4310,18 +4311,33 @@ export default function App() {
   }
 
   const enterAndroidEdit = async () => {
-    if (busy) return;
+    if (busy) return false;
     try {
       setBusy("편집 화면을 준비하고 있습니다");
       await preserveAndroidRecovery();
       mutationAllowed.current = true;
       setAndroidMode("edit"); setAndroidHome(false);
       setSelected([]); setEditing(null); setNotesVisible(androidTablet && !shortWindow); setZoom(null);
-    } catch (error) { notify(error instanceof Error ? error.message : "이전 편집 자료를 보관하지 못했습니다."); }
+      return true;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "이전 편집 자료를 보관하지 못했습니다.");
+      return false;
+    }
     finally { setBusy(""); }
   };
-  const leaveAndroidEdit = () => {
+  const leaveAndroidEdit = async () => {
+    if (busy) return;
     commitPendingInputs();
+    const writer = recoveryWriter.current;
+    if (writer) {
+      const snapshot = documentRef.current;
+      const saved = await writer.flush();
+      if (writer !== recoveryWriter.current || !sameDocument(snapshot, documentRef.current)) return;
+      if (!saved && hasFileChanges) {
+        notify("복구본을 저장하지 못했습니다. PPTX로 저장한 뒤 보기로 돌아가세요.");
+        return;
+      }
+    }
     setEditing(null); setSelected([]); setTableSelection(null);
     setObjectMenu(null); setTextMenu(null); setColorPalette(null); setSlideMenu(null);
     setInspectorVisible(false); setNotesVisible(false); setSorter(false); setFindOpen(false);
@@ -4335,12 +4351,13 @@ export default function App() {
     }));
   }, []);
   useEffect(() => {
-    if (!ready || busy || modal || !androidIncomingFile || openingFile.current || savingPptx.current || printing.current) return;
+    if (!ready || busy || modal || presenting || pendingInk || !androidIncomingFile ||
+        openingFile.current || savingPptx.current || printing.current) return;
     const input = document.querySelector<HTMLInputElement>('input[type="file"][accept*="pptx"]');
     if (!input) return;
     const transfer = new DataTransfer(); transfer.items.add(androidIncomingFile);
     input.files=transfer.files; input.dispatchEvent(new Event("change",{bubbles:true})); setAndroidIncomingFile(null);
-  }, [ready,busy,modal,androidIncomingFile]);
+  }, [ready, busy, modal, presenting, pendingInk, androidIncomingFile]);
   const downloadAndroidOriginal = () => {
     const file = androidOriginal.current;
     if (!file) return;
@@ -4862,7 +4879,7 @@ export default function App() {
                         size={Math.min(260, 170 * deck.width / deck.height)} active />
                     </div>
                     <div>
-                      <h2 title={fileContext?.path}>{fileContext?.path.split(/[\\/]/).at(-1) || pptxName(deck.name)}</h2>
+                      <h2 title={fileContext?.path || pptxName(deck.name)}>{fileContext?.path.split(/[\\/]/).at(-1) || pptxName(deck.name)}</h2>
                       <p>PowerPoint 프레젠테이션 (*.pptx)</p>
                       <p>{deck.slides.length}개 슬라이드 · {Math.abs(deck.width / deck.height - 16 / 9) < 0.02 ? "와이드스크린 (16:9)" : Math.abs(deck.width / deck.height - 4 / 3) < 0.02 ? "표준 (4:3)" : "사용자 지정"}</p>
                       <div className="file-current" title={fileContext?.path}>{fileContext?.path || "저장 위치를 선택하지 않았습니다."}</div>
@@ -4904,7 +4921,8 @@ export default function App() {
           >{contextLabel}</button>}
           {windowsEditor && commandSearch}
           <span className="tab-spacer" />
-          {androidTablet && !ribbonCollapsed && <RibbonPager key={tab} ribbon={ribbonRef} />}
+          {(androidTablet || (windowsEditor && windowSize.w < 970)) && !ribbonCollapsed &&
+            <RibbonPager key={tab} ribbon={ribbonRef} />}
           <button
             className="format-pane-toggle"
             aria-pressed={inspectorVisible}
@@ -4975,6 +4993,7 @@ export default function App() {
                     <button
                       className="split-arrow"
                       aria-label="슬라이드 레이아웃 선택"
+                      aria-expanded={menu === "layout"}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={() =>
                         setMenu(menu === "layout" ? null : "layout")
@@ -5057,6 +5076,7 @@ export default function App() {
                   <div className="menu-anchor">
                     <Tool
                       icon={<Shapes size={24} />}
+                      expanded={menu === "shape"}
                       onClick={() => setMenu(menu === "shape" ? null : "shape")}
                     >
                       도형
@@ -5140,6 +5160,7 @@ export default function App() {
                   <div className="menu-anchor">
                     <Tool
                       icon={<Shapes size={26} />}
+                      expanded={menu === "shape"}
                       onClick={() => setMenu(menu === "shape" ? null : "shape")}
                     >
                       도형
@@ -5586,65 +5607,31 @@ export default function App() {
                   setDropSlide(null);
               }}
             >
-              {deck.slides.map((s, i) => (
-                <Fragment key={s.id}>
-                  {insertionGap(i)}
-                  <div
-                    className={`thumbnail-row ${selectedSlideIds.includes(s.id) ? "active" : ""} ${s.hidden ? "hidden-slide" : ""}`}
-                    draggable
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      slideContext(s.id, e.clientX, e.clientY);
-                    }}
-                    onDragStart={(e) => startSlideDrag(s.id, i, e)}
-                    onDragOver={(e) => {
-                      if (!dragSlideIds.current.length) return;
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      setDropSlide(slideDropIndex(e, i));
-                    }}
-                    onDragEnd={() => {
-                      setDragSlide(null);
-                      setDropSlide(null);
-                      dragSlideIds.current = [];
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      dropSlides(deck.slides[slideDropIndex(e, i)]?.id ?? null);
-                    }}
-                  >
-                    <span
-                      className="slide-number"
-                      title={s.hidden ? "발표에서 숨김" : undefined}
-                    >
-                      {i + 1}
-                    </span>
-                    <button
-                      className="thumbnail-button"
-                      data-slide-id={s.id}
-                      aria-label={`슬라이드 ${i + 1}: ${slideTitle(s)}${s.hidden ? " (숨김)" : ""}`}
-                      aria-current={s.id === slide.id ? "true" : undefined}
-                      aria-pressed={selectedSlideIds.includes(s.id)}
-                      onClick={(e) => selectSlide(s.id, e)}
-                    >
-                      <div
-                        className="thumbnail-preview"
-                        style={{ height: (176 * deck.height) / deck.width }}
-                      >
-                        <SlidePreview
-                          slide={s}
-                          width={deck.width}
-                          height={deck.height}
-                          size={176}
-                          active={s.id === slide.id}
-                        />
-                      </div>
-                    </button>
-                    <span className="thumbnail-caption">{slideTitle(s)}</span>
-                  </div>
-                </Fragment>
-              ))}
-              {insertionGap(deck.slides.length)}
+              <SlideThumbnails
+                slides={deck.slides} width={deck.width} height={deck.height} activeId={slide.id}
+                selectedIds={selectedSlideIds} dropIndex={dropSlide} insertBefore={slideInsertBefore}
+                actions={{
+                  select: selectSlide,
+                  context: slideContext,
+                  insertBefore: (before, position) => {
+                    selectSlideInsertion(before);
+                    if (position) setSlideMenu({ ...position, insertion: true });
+                  },
+                  startDrag: startSlideDrag,
+                  dragOver: (index, event) => {
+                    if (!dragSlideIds.current.length) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    setDropSlide(index);
+                  },
+                  endDrag: () => {
+                    setDragSlide(null);
+                    setDropSlide(null);
+                    dragSlideIds.current = [];
+                  },
+                  drop: index => dropSlides(deck.slides[index]?.id ?? null),
+                }}
+              />
             </div>
             <button className="add-slide-button" onClick={() => addSlide()}>
               <Plus size={16} />
@@ -5784,7 +5771,7 @@ export default function App() {
                       deck={deck}
                       slide={slide}
                       sourceElements={history.present.slides[activeIndex].elements}
-                      scale={Math.max(0.1, scale)}
+                      scale={scale}
                       selected={selected}
                       tableSelection={activeTableSelection}
                       selectTableCells={setTableSelection}
@@ -6469,7 +6456,7 @@ export default function App() {
             슬라이드 {activeIndex + 1} / {deck.slides.length}
           </span>
           <span className="status-divider" />
-          <button onClick={() => setModal("shortcuts")}>
+          <button className="status-shortcuts" title="키보드 단축키" onClick={() => setModal("shortcuts")}>
             <Keyboard size={13} />
             단축키
           </button>
@@ -6480,7 +6467,7 @@ export default function App() {
             </button>
           )}
           {window.desktop?.getUpdateState && <button className={`update-status ${["checking", "downloading", "verifying", "ready", "installing", "error", "installed"].includes(updates.state?.phase || "") ? "active" : ""}`}
-            aria-label="업데이트 상태 보기" title="업데이트 상태 보기" onClick={() => openUpdates()}>
+            aria-label="업데이트 상태 보기" title={updateLabels[updates.state?.phase || "idle"]} onClick={() => openUpdates()}>
             <LoaderCircle size={13} className={["checking", "downloading", "verifying"].includes(updates.state?.phase || "") ? "spin" : ""}/>
             {updateLabels[updates.state?.phase || "idle"]}{updates.state?.phase === "downloading" ? ` ${updates.state.percent}%` : ""}
           </button>}
@@ -6508,14 +6495,15 @@ export default function App() {
           <span className="status-divider" />
           <button
             aria-label="축소"
-            onClick={() => setZoom(Math.max(0.2, scale - 0.1))}
+            disabled={scale <= minimumZoom}
+            onClick={() => setZoom(Math.max(minimumZoom, scale - 0.1))}
           >
             <Minus size={13} />
           </button>
           <input
             aria-label="확대 비율"
             type="range"
-            min="20"
+            min={Math.max(1, Math.round(minimumZoom * 100))}
             max="150"
             value={Math.round(scale * 100)}
             onChange={(e) => setZoom(Number(e.target.value) / 100)}
@@ -6600,22 +6588,22 @@ export default function App() {
         onChange={async (e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) {
-            if (androidRuntime && (openingFile.current || savingPptx.current || printing.current)) return;
-            if (androidRuntime) { openingFile.current = true; setBusy("파일 데이터를 읽고 있습니다"); }
-            try {
-            if (file.size > 256 * 1024 * 1024)
-              notify("256 MiB 이하의 파일을 선택해 주세요.");
-            else {
-              try {
-                await readFile(file.name, await file.arrayBuffer());
-              } catch {
-                notify("파일 데이터를 읽지 못했습니다. 다시 선택해 주세요.");
-              }
-            }
-            } finally {
-              if (androidRuntime) { openingFile.current = false; setBusy(""); }
-            }
+          if (!file || openingFile.current || savingPptx.current || printing.current) return;
+          if (file.size > 256 * 1024 * 1024) {
+            notify("256 MiB 이하의 파일을 선택해 주세요.");
+            return;
+          }
+          // Reading a large File can take seconds before parsing even starts.
+          // Keep subsequent Open/Save commands out of this interval as well.
+          openingFile.current = true;
+          setBusy("파일 데이터를 읽고 있습니다");
+          try {
+            await readFile(file.name, await file.arrayBuffer());
+          } catch {
+            notify("파일 데이터를 읽지 못했습니다. 다시 선택해 주세요.");
+          } finally {
+            openingFile.current = false;
+            setBusy("");
           }
         }}
       />
@@ -7072,15 +7060,18 @@ export default function App() {
             <h2>발표 중 그린 내용을 보관할까요?</h2>
             <p>펜과 형광펜을 편집 가능한 도형으로 슬라이드에 추가합니다.</p>
             <div className="dialog-actions">
-              <button onClick={() => setPendingInk(null)}>판서 버리기</button>
+              <button disabled={!!busy} onClick={() => setPendingInk(null)}>판서 버리기</button>
               <button
                 className="primary"
                 autoFocus
-                onClick={() => {
+                disabled={!!busy}
+                onClick={async () => {
                   if (!withinCapacity({
                     elements: Object.fromEntries(Object.entries(pendingInk).map(([id, strokes]) => [id, strokes.length])),
                   })) return;
-                  if (androidReadOnly) { mutationAllowed.current = true; setAndroidMode("edit"); setNotesVisible(androidTablet && !shortWindow); }
+                  // Keeping ink starts editing too. Preserve an earlier recovery
+                  // document first and leave this dialog open if that fails.
+                  if (androidReadOnly && !await enterAndroidEdit()) return;
                   commit((d) => ({
                     ...d,
                     slides: d.slides.map((s) => {

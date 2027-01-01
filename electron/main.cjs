@@ -15,6 +15,7 @@ const { createPresentationSaver } = require('./presentation-save.cjs');
 const { createRecoverySaver } = require('./recovery-save.cjs');
 const { createFileDialogs } = require('./file-dialogs.cjs');
 const { atomicWrite } = require('./atomic-write.cjs');
+const { chooseOutput, protectOutput } = require('./output-destination.cjs');
 
 const PRODUCT_NAME = 'Slide Studio';
 const APP_ICON = path.join(__dirname, 'assets', 'SlideStudio.png');
@@ -623,6 +624,13 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
         properties: ['createDirectory', 'showOverwriteConfirmation'],
       });
       if (result.canceled || !result.filePath) return null;
+      const output = await chooseOutput({
+        filePath: result.filePath, extension: 'pdf', label: 'PDF',
+        contexts: fileContexts, dialog: fileDialogs, window: mainWindow,
+      });
+      if (!output) return null;
+      const { filename, expected } = output;
+      const options = await protectOutput(fileContexts, filename, expected);
       const contents = mainWindow.webContents;
       try {
         await preparePrint(contents);
@@ -633,8 +641,8 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
           margins: { top: 0, right: 0, bottom: 0, left: 0 },
           displayHeaderFooter: false,
         });
-        await atomicWrite(result.filePath, buffer);
-        return result.filePath;
+        await atomicWrite(filename, buffer, options);
+        return filename;
       } finally { await releasePrint(contents); }
     }));
 
@@ -730,7 +738,7 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
         type: 'warning',
         title: 'Slide Studio 닫기',
         message: '저장하지 않았거나 아직 적용하지 않은 변경 사항이 있습니다.',
-        detail: '표·차트 입력과 발표 판서를 먼저 적용한 뒤 PPTX로 저장하세요. 저장하지 않고 닫으면 변경 사항이 사라집니다.',
+        detail: '입력 중인 값, 표·차트, 발표 판서를 먼저 적용한 뒤 PPTX로 저장하세요. 저장하지 않고 닫으면 변경 사항이 사라집니다.',
         buttons: ['계속 편집', '저장하지 않고 닫기'],
         defaultId: 0,
         cancelId: 0,
@@ -762,11 +770,16 @@ function attachEditor(mainWindow, { id, filename, key }, routeFile = openDocumen
 }
 
 async function createWindow({ id = randomUUID(), filename, key, layout = 'title', recover = false } = {}) {
+  // Electron reports the usable area in logical pixels. At 150–200% Windows
+  // scaling it can be smaller than a 970 × 720 editor, even on a Full HD panel.
+  const area = process.platform === 'win32' ? screen?.getPrimaryDisplay?.().workArea : undefined;
+  const width = area ? Math.min(1540, area.width - 4) : 1540;
+  const height = area ? Math.min(1000, area.height - 4) : 1000;
   const mainWindow = new BrowserWindow({
-    width: 1540,
-    height: 1000,
-    minWidth: 970,
-    minHeight: 720,
+    width,
+    height,
+    minWidth: area ? Math.min(760, width) : 970,
+    minHeight: area ? Math.min(480, height) : 720,
     title: PRODUCT_NAME,
     icon: APP_ICON,
     backgroundColor: process.platform === 'win32' ? '#151515' : '#f8f7f4',

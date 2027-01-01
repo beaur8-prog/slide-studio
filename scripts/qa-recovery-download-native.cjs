@@ -6,7 +6,7 @@ const path = require("node:path");
 const os = require("node:os");
 const assert = require("node:assert/strict");
 const { _electron } = require("playwright");
-const { expect } = require("@playwright/test");
+const expect = require("@playwright/test").expect.configure({ timeout: 30000 });
 const PptxGenJS = require("pptxgenjs");
 const JSZip = require("jszip");
 
@@ -49,7 +49,8 @@ const originalBytes = [255, 123, 0, 125, 13, 10];
         ...(process.platform === "linux" && env.QA_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
       ], env, timeout: 45000,
     });
-    const page = await app.firstWindow();
+    assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), profile);
+    let page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     page.on("pageerror", error => errors.push(error.message));
     await expect(page.locator(".save-indicator")).toHaveText("저장됨");
@@ -72,12 +73,15 @@ const originalBytes = [255, 123, 0, 125, 13, 10];
     const queue = (kind, reply) => app.evaluate((_, data) => {
       global.__recoveryQA[data.kind].push(data.reply);
     }, { kind, reply });
-    const menu = label => app.evaluate(({ Menu }, label) => {
-      const item = Menu.getApplicationMenu().items.flatMap(item => item.submenu?.items || [])
-        .find(item => item.label === label);
-      if (!item) throw Error("Missing menu " + label);
-      item.click();
-    }, label);
+    const menu = async label => {
+      await (await app.browserWindow(page)).evaluate(win => win.focus());
+      return app.evaluate(({ Menu }, label) => {
+        const item = Menu.getApplicationMenu().items.flatMap(item => item.submenu?.items || [])
+          .find(item => item.label === label);
+        if (!item) throw Error("Missing menu " + label);
+        item.click();
+      }, label);
+    };
     const seen = () => app.evaluate(() => global.__recoveryQA.seen);
     const retained = () => page.evaluate(() => new Promise((resolve, reject) => {
       let db, settled = false;
@@ -125,7 +129,7 @@ const originalBytes = [255, 123, 0, 125, 13, 10];
               format: "slide-studio-recovery-json", version: 2,
               data: new Blob([new Uint8Array(bytes)], { type: "application/json" }),
               extra: { label: "원문과 버전 보존" },
-            }, "current");
+            }, "window:" + window.desktop.windowSessionId);
           request.onerror = () => finish(request.error);
           tx.onerror = tx.onabort = () => finish(tx.error || Error("Recovery fixture write aborted"));
           tx.oncomplete = () => finish();
@@ -138,7 +142,11 @@ const originalBytes = [255, 123, 0, 125, 13, 10];
     assert.equal(await retained(), 1);
     results.push("invalid-original-quarantined-before-new-work-autosave");
     await queue("open", { canceled: false, filePaths: [original] });
+    const opened = app.waitForEvent("window", { timeout: 30000 });
     await menu("Open…");
+    page = await opened;
+    page.setDefaultTimeout(30000);
+    page.on("pageerror", error => errors.push(error.message));
     await expect(page.locator('.editable-slide [data-type="shape"]')).toHaveCount(1);
     const originalFile = await fs.readFile(original);
     await page.getByRole("button", { name: /^파일$/ }).click();

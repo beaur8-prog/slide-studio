@@ -85,6 +85,21 @@ export function RibbonMenu({label, caption, icon, children, disabled, preserve, 
     const outside = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
+    // Formatting menus preserve the editor's range by leaving focus in the
+    // contenteditable. Don't let native input or a clipboard command replace
+    // that range behind the menu. The chosen formatting action still uses it.
+    const guardEdit = (event: Event) => {
+      if (!preserve || !(event.target instanceof Element) || !event.target.closest(".editing-text")) return;
+      if (event instanceof KeyboardEvent) {
+        if (event.altKey || event.key === "Tab") return;
+        if (event.ctrlKey || event.metaKey) {
+          if (!["a", "x", "v", "z", "y", "b", "i", "u"].includes(event.key.toLowerCase())) return;
+        } else if (event.key.length !== 1 && !["Backspace", "Delete", "Enter", "Home", "End"].includes(event.key)
+          && !event.key.startsWith("Arrow")) return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -95,10 +110,13 @@ export function RibbonMenu({label, caption, icon, children, disabled, preserve, 
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("focusin", outside, true);
     window.addEventListener("keydown", escape, true);
+    const guarded = ["keydown", "beforeinput", "cut", "paste"];
+    if (preserve) for (const name of guarded) window.addEventListener(name, guardEdit, true);
     return () => {
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("focusin", outside, true);
       window.removeEventListener("keydown", escape, true);
+      if (preserve) for (const name of guarded) window.removeEventListener(name, guardEdit, true);
     };
   }, [open, preserve]);
   return <div className="office-menu" ref={root} data-text-selection-control={preserve || undefined}

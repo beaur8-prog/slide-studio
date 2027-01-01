@@ -3408,8 +3408,13 @@ export async function importPptx(
   } else if (deck.pptxSources && needsSource && warnings.size > 0 && !sourcePackage.deferredVideos.size) {
     warn("편집·발표에서 지원하지 않는 요소도 원본 PPTX 데이터로 보관하며, 저장할 때 유지합니다. 매크로·ActiveX·OLE와 외부 연결에는 제한이 있습니다.");
   }
-  if (sourcePackage.deferredVideos.size)
-    warn("20 MiB를 넘는 내장 MP4는 발표할 때 원본에서 재생하며, 저장한 문서에는 정지 미리보기만 포함됩니다.");
+  if (sourcePackage.deferredVideos.size) {
+    // These bytes are deliberately outside the editable model. Keep the
+    // warning with the deck so Save also prompts after undo or recovery.
+    const loss = "20 MiB를 넘는 내장 MP4는 원본에서만 재생할 수 있으며, 저장한 문서에는 정지 미리보기만 포함됩니다.";
+    deck.pptxLosses = [...(deck.pptxLosses ?? []), loss];
+    warn(loss);
+  }
   return {
     deck: validateDeck(deck), warnings: [...warnings],
     ...(deferredVideos.size ? { deferredVideos } : {}),

@@ -50,9 +50,14 @@ export default function FindReplacePanel({
     input.current?.select();
   }, [focusVersion]);
   useEffect(() => {
-    document
-      .getElementById(`find-result-${index}`)
-      ?.scrollIntoView({ block: "nearest" });
+    // Keep the selected result visible inside its own list. Scrolling all
+    // ancestors can move the search field offscreen while the user types.
+    const item = document.getElementById(`find-result-${index}`);
+    const list = item?.parentElement;
+    if (!item || !list) return;
+    const rect = item.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+    if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top;
+    else if (rect.bottom > bounds.bottom) list.scrollTop += rect.bottom - bounds.bottom;
   }, [index, query]);
   return (
     <aside

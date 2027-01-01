@@ -37,11 +37,14 @@ test("inspector has one close action, preserves the selected shape and fits its 
       const groups = Array.from(el.children);
       const font = groups.findIndex(g => g.classList.contains('font-group'));
       const shape = groups.findIndex(g => g.classList.contains('shape-format-group'));
-      return { height: el.getBoundingClientRect().height, shapeAfterFont: shape === font + 1,
+      const paragraph = groups.findIndex(g => g.classList.contains('paragraph-group'));
+      return { height: el.getBoundingClientRect().height, paragraphAfterFont: paragraph === font + 1,
+        intermediateGroups: groups.slice(paragraph + 1, shape).map(g => g.querySelector('.group-label')?.textContent),
         nextGroup: groups[shape + 1]?.querySelector('.group-label')?.textContent,
         sameRow: groups[font].getBoundingClientRect().top === groups[shape].getBoundingClientRect().top };
     });
-    expect(ribbonLayout).toEqual({ height: 97, shapeAfterFont: true, nextGroup: '단락', sameRow: true });
+    expect(ribbonLayout).toEqual({ height: 105, paragraphAfterFont: true, intermediateGroups: ['삽입'],
+      nextGroup: '정렬', sameRow: true });
     const controls = page.getByRole('group', { name: '도형 서식', exact: true });
     await expect(controls).toBeVisible();
     const clipped = await controls.evaluate(el => {

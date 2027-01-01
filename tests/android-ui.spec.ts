@@ -694,11 +694,15 @@ for (const platform of ["darwin", "win32", "linux"])
     expect(
       await page.locator("html").getAttribute("data-studio-platform"),
     ).toBeNull();
-    expect(
-      await page
-        .locator(".office-shell")
-        .evaluate((node) => getComputedStyle(node).minWidth),
-    ).toBe("970px");
+    // Only the Windows desktop shell adapts its width to a small work area.
+    // A touch screen or mobile user agent must never switch it to the reader.
+    const shell = page.locator(".office-shell");
+    expect(await shell.evaluate(node => getComputedStyle(node).minWidth))
+      .toBe(platform === "win32" ? "0px" : "970px");
+    if (platform === "win32") {
+      await expect(shell).toHaveClass(/desktop-windows/);
+      await expect(shell.locator(".classic-home")).toBeVisible();
+    }
   });
 
 test("native Android identity enables the reader with desktop-mode UA", async ({
@@ -790,6 +794,37 @@ test("starting another Android document preserves the earlier draft in an atomic
   expect(backup.records).toHaveLength(1);
   expect(backup.data.name).toBe("이전 Android 편집 자료");
   expect(backup.data.slides[0].notes).toBe("보존해야 하는 노트");
+});
+
+test("keeping ink from the reader protects the previous draft before autosaving the presentation", async ({ page }) => {
+  await previousDraft(page);
+  await open(page);
+  await page.getByRole("button", { name: "현재 슬라이드에서 발표" }).click();
+  const ink = page.getByTestId("presentation-ink");
+  await page.keyboard.press("Control+p");
+  await expect(ink).toHaveAttribute("data-tool", "pen");
+  const box = (await ink.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByTestId("ink-stroke")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "슬라이드에 보관", exact: true }).click();
+  await expect(page.locator(".android-editor")).toBeVisible();
+  await page.getByRole("button", { name: "보기로 돌아가기" }).click();
+  await expect(page.getByTestId("android-slide-viewport")).toBeVisible();
+  const drafts = await page.evaluate(async () => {
+    const { loadAutosave, listRecoveryBackups, recoveryDownload } = await import("/src/storage.ts");
+    const [previous] = await listRecoveryBackups();
+    const active = await loadAutosave();
+    return {
+      previousNotes: previous && JSON.parse(await (await recoveryDownload(previous.id)).blob.text()).slides[0].notes,
+      notes: active?.slides[0].notes,
+      ink: active?.slides[0].elements.some(e => e.type === "shape" && e.shape === "custom"),
+    };
+  });
+  expect(drafts).toEqual({ previousNotes: "보존해야 하는 노트", notes: "비공개 발표자 노트 1", ink: true });
 });
 
 test("backup failure keeps the old Android draft and cancels opening a new editor", async ({

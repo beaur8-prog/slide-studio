@@ -17,6 +17,13 @@ function estimate(value: unknown, remaining: number): number {
   return size;
 }
 
+// Limit the work on each keystroke. Only lightweight decks can afford a
+// strict IndexedDB commit for each burst of typing or pointer movement.
+export function isSmallRecovery(value: unknown): boolean {
+  const limit = 128 * 1024;
+  return estimate(value, limit) <= limit;
+}
+
 /** Encode JSON in bounded string fragments, never stringify the whole deck or
  * one entire base64 asset. Chunk boundaries also preserve lone surrogates. */
 export class JsonBlobSizeError extends Error {

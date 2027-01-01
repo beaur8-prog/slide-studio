@@ -1,0 +1,188 @@
+/* The monitor's work area can be only 960 × 510 logical pixels at 200%.
+   Leave the document scale and the native caption buttons alone. */
+@media (max-width: 969px) {
+  .desktop-windows.office-shell { min-width: 0; }
+  .desktop-windows .topbar .document-title { max-width: calc(100% - 460px); }
+  .desktop-windows .topbar .document-title input { min-width: 0; }
+  .desktop-windows.office-shell > .tabs { padding-inline: 3px; }
+  .desktop-windows.office-shell .tabs > button,
+  .desktop-windows.office-shell .tabs > .menu-anchor > button { padding-inline: 6px; font-size: 12px; }
+  .desktop-windows .tabs .command-trigger span { display: none; }
+  .desktop-windows .tabs .command-popover {
+    position: fixed; left: 50%; top: 73px; transform: translateX(-50%);
+  }
+  .desktop-windows.office-shell .tabs > .format-pane-toggle { font-size: 0; gap: 0; margin-left: 0; }
+  .desktop-windows .tabs .android-group-pager { display: flex; flex: none; margin-left: 4px; }
+  .desktop-windows .tabs .android-group-pager button { width: 26px; color: var(--chrome-text); }
+  [data-chrome="light"] .desktop-windows .tabs .android-group-pager button { color: white; }
+  .desktop-windows .tabs .android-group-pager button:enabled:hover { background: #0002; }
+  .desktop-windows.office-shell .ribbon {
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+    scrollbar-width: none; padding-inline: 4px;
+  }
+  .desktop-windows .ribbon > .ribbon-group { flex-shrink: 0; }
+  .desktop-windows .classic-home { --pad: 2px; }
+  /* Fixed menus escape the horizontally scrolling bar. Anchor each menu to
+     its own group and clamp it against both window edges. */
+  .desktop-windows .ribbon :has(> .popover) { anchor-name: --ribbon-menu; }
+  .desktop-windows.office-shell .ribbon .popover {
+    --menu-width: 218px;
+    position: fixed; position-anchor: --ribbon-menu;
+    /* A window resize can scroll the opener offscreen while its menu is open. */
+    position-visibility: always;
+    top: 170px; top: anchor(bottom, 170px); right: auto;
+    width: var(--menu-width); left: calc(50% - var(--menu-width) / 2);
+    left: clamp(6px, calc(anchor(center, 50%) - var(--menu-width) / 2), calc(100vw - var(--menu-width) - 6px));
+    transform: none; max-height: calc(100dvh - 184px); overflow-y: auto;
+  }
+  .desktop-windows.office-shell .ribbon .layout-popover { --menu-width: 295px; }
+  .desktop-windows.office-shell .ribbon .align-popover { --menu-width: 248px; }
+  .desktop-windows.office-shell .ribbon .shape-popover { --menu-width: 416px; }
+  .desktop-windows .slide-sidebar { width: 156px; }
+  .desktop-windows .thumbnail-preview { zoom: .65; }
+  .desktop-windows .thumbnail-list { padding-inline: 2px; }
+  .desktop-windows .thumbnail-row { padding-inline: 23px 2px; }
+  .desktop-windows .statusbar { gap: 4px; padding-inline: 6px; white-space: nowrap; }
+  .desktop-windows .statusbar > button { padding-inline: 5px; gap: 3px; }
+  .desktop-windows .statusbar input[type="range"] { width: clamp(72px, 10vw, 100px); }
+  .desktop-windows .notes-pane small { display: none; }
+  .desktop-windows .find-replace-panel { flex-basis: clamp(230px, 32vw, 290px); }
+}
+@media (max-width: 855px) {
+  .desktop-windows .statusbar .status-shortcuts { font-size: 0; gap: 0; }
+  .desktop-windows .statusbar > button { padding-inline: 4px; }
+}
+@media (max-width: 760px) {
+  .desktop-windows .statusbar .update-status { font-size: 0; gap: 0; }
+}
+@media (max-width: 815px) {
+  .desktop-windows .topbar .app-version { display: none; }
+  .desktop-windows .topbar .document-title { max-width: calc(100% - 398px); }
+  .desktop-windows.office-shell .tabs > button,
+  .desktop-windows.office-shell .tabs > .menu-anchor > button { padding-inline: 4px; }
+  .desktop-windows .tabs .command-search { margin-inline: 0; }
+  .desktop-windows .file-details { padding-inline: 18px; }
+  .desktop-windows .file-overview { gap: 16px; align-items: start; }
+  .desktop-windows .file-preview { zoom: .6; }
+  .desktop-windows .file-overview > div { max-width: 100%; }
+  .desktop-windows .sidebar-heading small { display: none; }
+  .desktop-windows .canvas-topline { white-space: nowrap; }
+  .desktop-windows .canvas-topline > span:last-child { flex: none; }
+  .desktop-windows .notes-pane { padding-inline: 10px; }
+}
+@media (max-height: 640px) {
+  .desktop-windows .command-results { max-height: calc(100dvh - 172px); }
+  .desktop-windows .ribbon :is(.align-popover, .office-options, .layout-popover) {
+    max-height: calc(100dvh - 182px); overflow-y: auto; overscroll-behavior: contain;
+  }
+  .office-shell.desktop-windows .ribbon .popover.shape-popover {
+    --menu-width: min(524px, calc(100vw - 20px)); width: var(--menu-width);
+  }
+  .desktop-windows.office-shell .ribbon .shape-popover .shape-options {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .desktop-windows.office-shell .ribbon .shape-popover .shape-options > button {
+    padding-block: 4px; gap: 2px;
+  }
+  .desktop-windows .shape-options > button > svg { width: 20px; height: 20px; }
+  .desktop-windows .canvas-area { padding: 12px; }
+  .desktop-windows .recovery-notice { font-size: 11px; gap: 8px; padding: 3px 10px; }
+  .desktop-windows .recovery-notice button { padding: 3px 7px; }
+  .desktop-windows .ribbon .align-popover > button,
+  .desktop-windows .classic-home .office-options > button,
+  .desktop-windows .classic-home .office-custom-color { padding-block: 3px; min-height: 24px; }
+  .desktop-windows .align-popover small { padding: 4px 7px; }
+  .desktop-windows .office-options h4 { margin-block: 3px; padding-block: 3px; }
+  .desktop-windows .office-colors { padding-block: 4px; }
+}
+@media (max-height: 420px) {
+  .desktop-windows .editor-column .canvas-topline { display: none; }
+  .desktop-windows .canvas-scrollbar button { flex-shrink: 1; min-height: 12px; }
+  .desktop-windows .canvas-scroll-track { min-height: 16px; }
+  .desktop-windows .inspector-heading { height: 26px; padding-inline: 12px; }
+  .desktop-windows .inspector-tabs { padding-block: 1px; }
+  .desktop-windows .inspector-tabs button { padding-block: 3px; }
+  .desktop-windows .inspector-section { padding: 5px 10px; gap: 4px; }
+  .desktop-windows .notes-pane { min-height: 38px; max-height: 38px; padding: 4px 36px 2px 10px; }
+  .desktop-windows .notes-pane .notes-resize-handle,
+  .desktop-windows .notes-pane > div > :not(button) { display: none; }
+  .desktop-windows .notes-pane > div > button { position: absolute; top: 5px; right: 6px; }
+}
+/* A short Find pane used to grow past the status bar, leaving as little
+   as 8px for the result list. Scroll the pane and keep its close action. */
+.desktop-windows .find-replace-panel {
+  overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-start: 34px;
+}
+.desktop-windows .find-results { min-height: min(80px, 60%); }
+@media (max-height: 750px), (max-width: 969px) {
+  .desktop-windows .find-heading {
+    position: sticky; top: 0; z-index: 1; background: var(--chrome-surface);
+    flex: none; padding: 1px 8px;
+  }
+  .desktop-windows .find-fields { padding: 5px 9px; gap: 5px; }
+  .desktop-windows .find-fields > label:not(.find-check) {
+    grid-template-columns: auto minmax(0,1fr); align-items: center; white-space: nowrap;
+  }
+  .desktop-windows .find-fields input:not([type="checkbox"]) { padding: 4px; }
+  .desktop-windows .find-actions button, .desktop-windows .find-pagination button { padding-block: 3px; }
+  .desktop-windows .find-options { gap: 4px 9px; }
+  .desktop-windows .find-results > button { padding: 5px 6px; gap: 2px; }
+}
+@media (max-height: 560px) {
+  .desktop-windows .find-fields {
+    grid-template-columns: auto minmax(0, 1fr); padding: 4px 7px; gap: 4px;
+  }
+  .desktop-windows .find-fields > * { grid-column: 1 / -1; }
+  .desktop-windows .find-fields:has(.find-actions) > .find-check { grid-area: 3 / 1; }
+  .desktop-windows .find-fields .find-actions { grid-area: 3 / 2; justify-content: end; gap: 4px; }
+  .desktop-windows .find-actions button { padding-inline: 6px; }
+  .desktop-windows .find-options { gap: 3px 5px; }
+  .desktop-windows .find-check { gap: 3px; }
+  .desktop-windows .find-navigation button { height: 22px; }
+}
+@media (max-height: 768px) {
+  .desktop-windows .file-rail { display: flex; flex-direction: column; padding-bottom: 4px; }
+  .desktop-windows .file-rail > button:not(.file-back) {
+    flex: 1 0 26px; max-height: 34px; min-height: 26px; padding-block: 3px;
+  }
+  .desktop-windows .file-rail .file-back { flex: none; width: 32px; height: 32px; margin-block: 6px; }
+  .desktop-windows .file-rail hr { flex: none; margin-block: 3px; }
+  .desktop-windows .file-rail .file-current { flex: none; padding-block: 2px; margin-top: 4px; }
+  .desktop-windows .file-rail .hidden-output { flex: none; padding: 4px 10px; font-size: 11px; }
+  .desktop-windows .file-details { padding-block: 16px; }
+  .desktop-windows .file-details h1 { margin-bottom: 16px; font-size: 24px; }
+  .desktop-windows .file-overview { margin-bottom: 16px; padding-bottom: 16px; }
+  .desktop-windows .file-details h2 {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+}
+
+/* These dialogs are siblings of the Windows editor. Keep their actions in
+   view and let long form controls scroll independently of the preview. */
+@media (min-width: 651px) {
+  body:has(.desktop-windows) .insert-content-body { grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+  body:has(.desktop-windows) :is(.insert-content-controls, .insert-content-preview-panel) { overflow: auto; }
+  body:has(.desktop-windows) .insert-content-controls > * { flex-shrink: 0; }
+  body:has(.desktop-windows) .table-editor-backdrop { padding: 14px; }
+  body:has(.desktop-windows) .table-editor-dialog {
+    display: flex; flex-direction: column; padding: 16px 20px;
+    max-height: calc(100dvh - 32px); width: min(1120px, calc(100vw - 32px));
+  }
+  body:has(.desktop-windows) .table-editor-body {
+    min-height: 76px; grid-template-columns: minmax(0, 1fr) 225px;
+    grid-template-rows: minmax(0, 1fr); gap: 14px;
+  }
+  body:has(.desktop-windows) .table-editor-grid-scroll { max-height: 100%; }
+  body:has(.desktop-windows) .table-editor-options { display: flex; overflow: auto; padding-inline: 2px 8px; }
+  body:has(.desktop-windows) .table-editor-options > * { flex-shrink: 0; }
+  body:has(.desktop-windows) .table-editor-dialog .dialog-actions { padding-top: 10px; }
+}
+@media (max-height: 640px) {
+  body:has(.desktop-windows) .insert-content-heading { padding: 16px 18px 10px; }
+  body:has(.desktop-windows) .insert-content-actions { padding: 8px 18px; }
+  body:has(.desktop-windows) :is(.insert-content-controls, .insert-content-preview-panel) { padding: 14px; gap: 10px; }
+  body:has(.desktop-windows) .table-editor-heading .dialog-eyebrow { display: none; }
+  body:has(.desktop-windows) .table-editor-heading h2 { font-size: 20px; margin: 0 0 8px; }
+  body:has(.desktop-windows) .table-editor-toolbar { margin-bottom: 8px; gap: 5px; }
+  body:has(.desktop-windows) .table-editor-hint { margin: 6px 0; max-height: 3.5em; overflow: auto; }
+}

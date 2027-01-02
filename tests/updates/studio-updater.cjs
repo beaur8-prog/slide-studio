@@ -31,7 +31,7 @@ async function fixture(t, { platform = 'win32', answer = 1, fetchImpl, helperMod
     executable,
     dialog: { showMessageBox: async (...args) => { dialogs.push(args.at(-1)); return { response: answer }; } },
     shell: { showItemInFolder: file => opened.push(file), openExternal: async url => opened.push(url) },
-    fetchImpl: fetchImpl || (async url => { requests.push(url); const item = release('word', platform, platform === 'darwin' ? 'arm64' : 'x64'); return url.includes('api.github.com') ? Response.json(platform === 'darwin' ? [item] : item) : new Response(bytes); }),
+    fetchImpl: fetchImpl || (async url => { requests.push(url); const item = release('word', platform, platform === 'darwin' ? 'arm64' : 'x64'); return url.includes('api.github.com') ? feed(item, platform) : new Response(bytes); }),
     helperReadyTimeout: helperMode === 'timeout' ? 150 : 5000,
     launch: (...args) => {
       launched.push(args);
@@ -225,7 +225,7 @@ test('portable Windows apps offer Setup without overwriting their running folder
 });
 test('a prepared update is revalidated against the server before installation', async t => {
   let currentRelease = release();
-  const f = await fixture(t,{ answer:0, fetchImpl: async url => url.includes('api.github.com') ? Response.json(currentRelease) : new Response(bytes) });
+  const f = await fixture(t,{ answer:0, fetchImpl: async url => url.includes('api.github.com') ? feed(currentRelease) : new Response(bytes) });
   await f.updater.check(false);
   assert.equal(f.updater.getState().phase,'ready');
   currentRelease = release('word','win32','x64','1.4.3');
@@ -244,7 +244,7 @@ test('Mac downloads the exact ZIP and offers manual replacement without closing 
 test('Linux uses the individual release page without any network/download/install automation', async t => {
   const f = await fixture(t,{ platform:'linux' });
   await f.updater.check(false); await f.updater.check(true);
-  assert.equal(f.requests.length,0); assert.deepEqual(f.opened,['https://github.com/beaur8-prog/word-studio/releases/latest']);
+  assert.equal(f.requests.length,0); assert.deepEqual(f.opened,['https://beaur8-prog.github.io/office-studio-downloads/']);
   assert.equal(f.quitCalls(),0);
 });
 test('automatic update preference persists and concurrent checks share one request', async t => {
@@ -285,7 +285,7 @@ test('canceling a stream removes partial downloads, reports cancellation and all
   let complete = false, began;
   const started = new Promise(resolve => { began = resolve; });
   const f = await fixture(t, { fetchImpl: async (url, options) => {
-    if (url.includes('api.github.com')) return Response.json(release());
+    if (url.includes('api.github.com')) return feed(release());
     if (complete) return new Response(bytes);
     return new Response(new ReadableStream({ start(controller) {
       controller.enqueue(bytes.subarray(0, 5));
@@ -305,7 +305,7 @@ test('canceling a stream removes partial downloads, reports cancellation and all
 test('disabling automatic downloads does not abort an explicitly requested download', async t => {
   let stream, began;
   const started = new Promise(resolve => { began = resolve; });
-  const f = await fixture(t, { fetchImpl: async url => url.includes('api.github.com') ? Response.json(release()) :
+  const f = await fixture(t, { fetchImpl: async url => url.includes('api.github.com') ? feed(release()) :
     new Response(new ReadableStream({ start(controller) { stream = controller; controller.enqueue(bytes.subarray(0, 5)); began(); } })) });
   const request = f.updater.downloadUpdate(); await started;
   await f.updater.setAutomatic(false);
@@ -317,7 +317,7 @@ test('a failed fresh metadata check never reveals a previously cached installer'
   let fail = false;
   const f = await fixture(t, { fetchImpl: async url => {
     if (fail) throw Error('Offline');
-    return url.includes('api.github.com') ? Response.json(release()) : new Response(bytes);
+    return url.includes('api.github.com') ? feed(release()) : new Response(bytes);
   } });
   await f.updater.downloadUpdate(); fail = true;
   await f.updater.revealDownload();
@@ -348,4 +348,24 @@ test('install results are bounded, validated, shown once and checked against the
   await f.updater.start();
   assert.equal(f.updater.getState().phase, 'error');
   assert.match(f.updater.getState().error, /버전이 다릅니다/);
+});
+
+function feed(item, platform = 'win32') {
+  const tag = platform === 'darwin' ? 'mac-v1.0.13' : 'v1.0.19';
+  const assets = item.assets.map(asset => ({
+    ...asset, browser_download_url: 'https://github.com/beaur8-prog/office-studio-downloads/releases/download/' + tag + '/' + asset.name,
+  }));
+  return Response.json([{ ...item, tag_name: tag, body: 'Word Studio ' + item.tag_name.slice(1), assets }]);
+}
+
+test('public suite feed pins the platform, app version and download origin', async () => {
+  const { selectSuiteRelease } = require('../../electron/studio-updater.cjs');
+  const options = { id: 'slide', platform: 'win32', arch: 'x64', currentVersion: '1.6.29' };
+  const [entry] = await feed(release('slide', 'win32', 'x64', '1.6.30')).json();
+  entry.body = 'Word Studio 1.4.26 · Sheet Studio 0.7.54 · Slide Studio 1.6.30';
+  assert.equal(selectSuiteRelease([entry], options).version, '1.6.30');
+  assert.equal(selectSuiteRelease([entry], { ...options, platform: 'darwin' }), null);
+  assert.equal(selectSuiteRelease([entry], { ...options, currentVersion: '1.6.30' }), null);
+  entry.assets[0].browser_download_url = 'https://example.org/setup.exe';
+  assert.throws(() => selectSuiteRelease([entry], options));
 });
